@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="obsidian">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0e14" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="PulseCharts" />
+  <meta name="description" content="PulseCharts — Mobile and desktop TradingView-style charting PWA with live crypto streams, US stocks, forex, commodities, world indices, and 16 technical indicators." />
+  <title>PulseCharts — Global Markets &amp; Technical Charts</title>
+
+  <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
+  <link rel="apple-touch-icon" href="/icons/icon.svg" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar" role="banner">
+      <div class="topbar-left">
+        <button id="symbol-trigger" class="symbol-trigger" type="button" aria-label="Search markets and symbols">
+          <img src="/icons/icon.svg" alt="" class="brand-icon" width="22" height="22" />
+          <div class="symbol-trigger-text">
+            <div class="symbol-row">
+              <h1 id="header-symbol" class="symbol-code">BTC-USD</h1>
+              <span id="header-exchange" class="exchange-tag">Binance</span>
+            </div>
+            <span id="header-name" class="symbol-subname">Bitcoin / USD</span>
+          </div>
+          <svg class="chevron-icon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+            <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd" />
+          </svg>
+        </button>
+
+        <div class="price-readout" aria-live="polite">
+          <span id="header-price" class="live-price mono">—</span>
+          <span id="header-change" class="live-change mono">—</span>
+        </div>
+
+        <span id="stream-badge" class="stream-badge" title="Market data feed status">
+          <span class="stream-dot"></span>
+          <span id="stream-label">Live</span>
+        </span>
+      </div>
+
+      <!-- Desktop Center Toolbar -->
+      <nav class="topbar-center desktop-only" aria-label="Chart controls">
+        <div id="desktop-intervals" class="interval-group" role="group" aria-label="Timeframes"></div>
+
+        <span class="toolbar-divider" aria-hidden="true"></span>
+
+        <button id="desktop-style-btn" class="tool-btn" type="button" title="Chart style">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+            <path d="M5 4v12M5 7h2v5H5zM10 3v14M10 6h2v7h-2zM15 5v10M15 8h2v4h-2z" />
+          </svg>
+          <span id="desktop-style-label">Candles</span>
+        </button>
+
+        <button id="desktop-indicators-btn" class="tool-btn" type="button" title="Technical Indicators (I)">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+            <path d="M2.5 14.5l4-5 3.5 3 4.5-6.5 3 2.5" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <span>Indicators</span>
+          <span id="desktop-ind-count" class="count-pill">3</span>
+        </button>
+
+        <span class="toolbar-divider" aria-hidden="true"></span>
+
+        <div class="scale-group" role="group" aria-label="Price scale mode">
+          <button id="btn-scale-log" class="scale-btn" type="button" title="Logarithmic scale (L)">Log</button>
+          <button id="btn-scale-pct" class="scale-btn" type="button" title="Percentage scale">%</button>
+          <button id="btn-scale-auto" class="scale-btn" type="button" title="Fit chart to view">Auto</button>
+        </div>
+      </nav>
+
+      <!-- Right Utility Controls -->
+      <div class="topbar-right">
+        <button id="sync-btn" class="icon-pill-btn" type="button" title="Cloud sync &amp; settings">
+          <span id="sync-dot" class="sync-dot synced"></span>
+          <span id="sync-text" class="desktop-only">Synced</span>
+        </button>
+
+        <button id="theme-quick-btn" class="icon-btn" type="button" title="Switch theme" aria-label="Switch theme">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+            <circle cx="10" cy="10" r="4" />
+            <path d="M10 2v2m0 12v2M2 10h2m12 0h2M4.3 4.3l1.4 1.4m8.6 8.6l1.4 1.4m0-11.4l-1.4 1.4M5.7 14.3l-1.4 1.4" stroke-linecap="round" />
+          </svg>
+        </button>
+
+        <button id="sidebar-toggle-btn" class="icon-btn desktop-only active" type="button" title="Toggle Markets Panel" aria-label="Toggle Markets Panel">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+            <rect x="2.5" y="3.5" width="15" height="13" rx="2" />
+            <path d="M12.5 3.5v13" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <main class="workspace">
+      <!-- Chart Stage -->
+      <section class="chart-stage" aria-label="Interactive price chart">
+        <!-- Floating OHLCV & Active Overlay Legend -->
+        <div class="chart-hud" aria-live="off">
+          <div id="ohlc-bar" class="ohlc-bar mono">
+            <span class="ohlc-item"><span class="ohlc-k">O</span><span id="ohlc-o">—</span></span>
+            <span class="ohlc-item"><span class="ohlc-k">H</span><span id="ohlc-h">—</span></span>
+            <span class="ohlc-item"><span class="ohlc-k">L</span><span id="ohlc-l">—</span></span>
+            <span class="ohlc-item"><span class="ohlc-k">C</span><span id="ohlc-c">—</span></span>
+            <span class="ohlc-item"><span class="ohlc-k">V</span><span id="ohlc-v">—</span></span>
+          </div>
+          <div id="overlay-legend" class="overlay-legend"></div>
+        </div>
+
+        <div id="main-chart" class="main-chart"></div>
+        <div id="subpanes-container" class="subpanes-container"></div>
+
+        <!-- Loading / Error States -->
+        <div id="chart-loading" class="chart-overlay hidden" role="status">
+          <div class="spinner"></div>
+          <span id="loading-text">Loading market data…</span>
+        </div>
+
+        <div id="chart-error" class="chart-overlay hidden" role="alert">
+          <p id="error-text" class="error-message">Unable to load chart data.</p>
+          <button id="retry-btn" class="primary-btn" type="button">Retry</button>
+        </div>
+      </section>
+
+      <!-- Desktop Collapsible Watchlist Sidebar -->
+      <aside id="markets-sidebar" class="markets-sidebar desktop-only" aria-label="Watchlist and Markets">
+        <div class="sidebar-header">
+          <div class="sidebar-tabs" id="sidebar-tabs" role="tablist"></div>
+          <div class="sidebar-search-wrap">
+            <input id="sidebar-search" class="text-input compact" type="search" placeholder="Filter or press / to search…" autocomplete="off" />
+          </div>
+        </div>
+        <div id="sidebar-market-list" class="market-list" role="list"></div>
+      </aside>
+    </main>
+
+    <!-- Mobile Bottom Bar (< 960px) -->
+    <footer class="mobile-dock mobile-only" aria-label="Mobile chart controls">
+      <div class="mobile-tf-row">
+        <div id="mobile-intervals" class="mobile-intervals" role="group" aria-label="Timeframes"></div>
+        <button id="mobile-log-btn" class="mobile-scale-chip" type="button">Log</button>
+        <button id="mobile-auto-btn" class="mobile-scale-chip" type="button">Fit</button>
+      </div>
+      <div class="mobile-actions-row">
+        <button id="mobile-markets-btn" class="dock-btn" type="button">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 5h14M3 10h14M3 15h9" stroke-linecap="round"/></svg>
+          <span>Markets</span>
+        </button>
+        <button id="mobile-indicators-btn" class="dock-btn" type="button">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2.5 14.5l4-5 3.5 3 4.5-6.5 3 2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span>Indicators <strong id="mobile-ind-count" class="inline-count">3</strong></span>
+        </button>
+        <button id="mobile-style-btn" class="dock-btn" type="button">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5 4v12M5 7h2v5H5zM10 3v14M10 6h2v7h-2zM15 5v10M15 8h2v4h-2z"/></svg>
+          <span>Style</span>
+        </button>
+        <button id="mobile-settings-btn" class="dock-btn" type="button">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10" cy="10" r="2.6"/><path d="M10 2.5v2m0 11v2m7.5-7.5h-2m-11 0h-2m12.8-5.3l-1.4 1.4M6.1 13.9l-1.4 1.4m10.6 0l-1.4-1.4M6.1 6.1L4.7 4.7" stroke-linecap="round"/></svg>
+          <span>Settings</span>
+        </button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Reusable Modal / Mobile Bottom Sheet Backdrop -->
+  <div id="sheet-backdrop" class="sheet-backdrop hidden" aria-hidden="true">
+    <div id="sheet-dialog" class="sheet-dialog" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+      <div class="sheet-handle mobile-only" aria-hidden="true"></div>
+      <div class="sheet-header">
+        <h2 id="sheet-title" class="sheet-title">Title</h2>
+        <button id="sheet-close" class="icon-btn" type="button" aria-label="Close dialog">✕</button>
+      </div>
+      <div id="sheet-body" class="sheet-body"></div>
+    </div>
+  </div>
+
+  <!-- Optional Passcode Lock Screen -->
+  <div id="auth-screen" class="auth-screen hidden" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+    <form id="auth-form" class="auth-card">
+      <img src="/icons/icon.svg" alt="" width="44" height="44" />
+      <h2 id="auth-title">PulseCharts Locked</h2>
+      <p class="auth-subtitle">Enter your instance passcode to sync your workspace.</p>
+      <input id="auth-passcode" class="text-input" type="password" placeholder="Passcode" autocomplete="current-password" required />
+      <p id="auth-error" class="auth-error hidden"></p>
+      <button class="primary-btn full-width" type="submit">Unlock Workspace</button>
+    </form>
+  </div>
+
+  <script src="/vendor/lightweight-charts.js"></script>
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+{
+  "name": "pulsecharts",
+  "version": "1.0.0",
+  "description": "Cloud-deployable mobile & desktop TradingView-style charting PWA with live crypto WebSockets, global market data, and 16+ technical indicators.",
+  "type": "module",
+  "main": "server.mjs",
+  "scripts": {
+    "start": "node server.mjs",
+    "dev": "node --watch server.mjs"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {
+    "lightweight-charts": "4.2.3"
+  }
+}

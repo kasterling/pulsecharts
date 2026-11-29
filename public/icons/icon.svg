@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="112" fill="#0d1117"/>
+  <rect x="24" y="24" width="464" height="464" rx="92" stroke="#1e293b" stroke-width="6"/>
+  <!-- Candle 1 (Bearish) -->
+  <line x1="136" y1="144" x2="136" y2="368" stroke="#ef5350" stroke-width="14" stroke-linecap="round"/>
+  <rect x="108" y="196" width="56" height="112" rx="10" fill="#ef5350"/>
+  <!-- Candle 2 (Bullish) -->
+  <line x1="256" y1="112" x2="256" y2="384" stroke="#26a69a" stroke-width="14" stroke-linecap="round"/>
+  <rect x="228" y="164" width="56" height="156" rx="10" fill="#26a69a"/>
+  <!-- Candle 3 (Bullish Breakout) -->
+  <line x1="376" y1="96" x2="376" y2="316" stroke="#38bdf8" stroke-width="14" stroke-linecap="round"/>
+  <rect x="348" y="128" width="56" height="128" rx="10" fill="#38bdf8"/>
+  <!-- Subtle Trend Curve -->
+  <path d="M96 340 Q 210 296, 260 220 T 416 124" stroke="#f8fafc" stroke-opacity="0.85" stroke-width="10" stroke-linecap="round" fill="none"/>
+</svg>
