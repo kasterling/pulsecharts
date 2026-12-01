@@ -4,7 +4,15 @@ A cloud-deployable, mobile-first & desktop TradingView-style charting PWA inspir
 
 ## Features
 
-- **Phone & Desktop Ready (PWA)**: Installable on iOS/Android via *Add to Home Screen* with bottom-sheet ergonomics on mobile and a full multi-panel toolbar & collapsible watchlist on desktop.
+- **Phone & Desktop Ready (PWA)**: Installable on iOS/Android via *Add to Home Screen* with bottom-sheet ergonomics and an inline mobile drawing strip, plus a full desktop drawing rail, multi-chart toolbar, and collapsible watchlist.
+- **Touch-Friendly Drawing Tools (Synced per Symbol)**:
+  - Trend Line, Trend Ray, Horizontal Support/Resistance Level, Horizontal Ray, Vertical Line, Price Zone Rectangle, and Fibonacci Retracement (`0`–`1` with golden zone shading).
+  - **OHLC Magnet Snap**, tap-to-place or drag-to-draw on touchscreens, drag handles to adjust, recolor, resize line width, clone, or delete — synced per symbol across devices.
+- **Multi-Chart Layouts & Crosshair Sync**:
+  - Switch between **Single Chart**, **2 Side-by-Side**, **2 Stacked** (ideal for phone portrait or multi-timeframe views), and **2 × 2 Grid**.
+  - Optional sync toggles for **Crosshair**, **Symbol**, and **Timeframe** across charts.
+- **Bar Replay Mode**:
+  - Click or tap any historical bar (or tap *50 Bars Back*) to hide future candles, then **Play / Pause** (`1×`–`25×`) or step forward/backward bar-by-bar with live indicator updates.
 - **Global Markets (Zero API Keys Required)**:
   - **Crypto (Real-Time)**: Historical candles via Binance public API + live WebSocket streaming (`data-stream.binance.vision`) with Coinbase & Yahoo fallback.
   - **US Stocks & ETFs**: NASDAQ & NYSE stocks and ETFs via Yahoo Finance with global ticker search.
@@ -13,10 +21,20 @@ A cloud-deployable, mobile-first & desktop TradingView-style charting PWA inspir
   - **Overlays**: SMA, EMA, WMA, Hull MA (HMA), VWAP, Bollinger Bands, Keltner Channels, Donchian Channels, Supertrend, Parabolic SAR.
   - **Synchronized Sub-Panes**: RSI, MACD, Stochastic Oscillator, ATR, OBV, CCI.
   - Stack multiple instances, edit parameters/colors live, toggle visibility, or apply 1-tap presets (*Swing Trader*, *Intraday Momentum*, *Volatility Breakout*).
-- **6 Chart Styles**: Candles, Hollow Candles, Heikin Ashi, Line, Area, OHLC Bars + toggleable Volume + Linear / Log / % scales.
-- **Live Phone ↔ Desktop Sync**: Changes to active symbols, timeframes, indicators, themes, and watchlists sync automatically across devices over Server-Sent Events (SSE).
+- **6 Chart Styles**: Candles, Hollow Candles, Heikin Ashi, Line, Area, OHLC Bars + toggleable Volume + Linear / Log / `%` scales.
+- **Live Phone ↔ Desktop Sync & Optional Privacy Lock**: Real-time SSE workspace sync + optional `APP_PASSCODE` HttpOnly session lock.
 - **4 Curated Themes**: *Obsidian Dark*, *Daylight Crisp*, *Calm Mind*, and *Color-Blind Safe*.
-- **Optional Privacy Lock**: Set `APP_PASSCODE` in your cloud host environment variables to gate your hosted instance behind an HttpOnly session cookie.
+
+## Desktop Shortcuts
+
+| Keys | Action |
+|---|---|
+| `/` | Symbol search |
+| `I` · `L` | Indicators · Toggle Log scale |
+| `Alt+T` / `Alt+H` / `Alt+J` / `Alt+V` / `Alt+F` / `Alt+Shift+R` | Trend / H-Line / H-Ray / V-Line / Fib / Price Zone |
+| `Alt+R` · `Shift+Space` · `Shift+→` / `Shift+←` | Bar Replay toggle · Play/Pause · Step bar |
+| `Alt+1` … `Alt+4` | Select active chart pane |
+| `Del` · `Esc` | Delete selected drawing · Cancel tool / Close modal |
 
 ## Quick Start
 

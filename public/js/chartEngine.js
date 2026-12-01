@@ -32,7 +32,18 @@ export function formatCompactVolume(val) {
 }
 
 export class ChartEngine {
-  constructor({ mainContainer, subpanesContainer, onCrosshair, onLiveTick, onStreamState, onEditIndicator, onToggleIndicator, onRemoveIndicator }) {
+  constructor({
+    mainContainer,
+    subpanesContainer,
+    onCrosshair,
+    onLiveTick,
+    onStreamState,
+    onEditIndicator,
+    onToggleIndicator,
+    onRemoveIndicator,
+    onMainSeriesReady,
+    onReplayChange,
+  }) {
     this.mainContainer = mainContainer;
     this.subpanesContainer = subpanesContainer;
     this.onCrosshair = onCrosshair;
@@ -41,6 +52,8 @@ export class ChartEngine {
     this.onEditIndicator = onEditIndicator;
     this.onToggleIndicator = onToggleIndicator;
     this.onRemoveIndicator = onRemoveIndicator;
+    this.onMainSeriesReady = onMainSeriesReady;
+    this.onReplayChange = onReplayChange;
 
     this.LWC = window.LightweightCharts;
     this.themeId = 'obsidian';
@@ -51,7 +64,10 @@ export class ChartEngine {
     this.interval = '1h';
     this.precision = 2;
 
+    this.fullCandles = [];
     this.candles = [];
+    this.savedStream = null;
+    this.replay = null; // null | { index, playing, speed, timer }
     this.indicators = [];
     this.mainChart = null;
     this.mainSeries = null;
@@ -71,6 +87,18 @@ export class ChartEngine {
     this.initMainChart();
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
     this.resizeObserver.observe(this.mainContainer);
+  }
+
+  setInteractive(enabled) {
+    if (!this.mainChart) return;
+    this.mainChart.applyOptions({
+      handleScroll: enabled
+        ? { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false }
+        : false,
+      handleScale: enabled
+        ? { axisPressedMouseMove: true, mouseWheel: true, pinch: true }
+        : false,
+    });
   }
 
   getChartOptions(theme, showTimeScale = true) {
@@ -156,7 +184,8 @@ export class ChartEngine {
     });
 
     this.mainChart.subscribeCrosshairMove((param) => {
-      this.emitCrosshair(param?.time ?? null);
+      if (this.isSyncingCrosshair) return;
+      this.emitCrosshair(param?.time ?? null, true, param?.time ?? null);
     });
   }
 
@@ -229,9 +258,16 @@ export class ChartEngine {
   }
 
   setMarketData({ symbol, interval, candles, stream }) {
+    this.stopReplayTimer();
+    this.replay = null;
+    this.onReplayChange?.(null);
+
     this.symbol = symbol;
     this.interval = interval;
-    this.candles = Array.isArray(candles) ? candles.slice() : [];
+    this.fullCandles = Array.isArray(candles) ? candles.slice() : [];
+    this.candles = this.fullCandles.slice();
+    this.savedStream = stream || null;
+
     const lastPrice = this.candles[this.candles.length - 1]?.close ?? 100;
     const pf = inferPriceFormat(symbol, lastPrice);
     this.precision = pf.precision;
@@ -314,6 +350,8 @@ export class ChartEngine {
       });
       this.mainSeries.setData(data);
     }
+
+    this.onMainSeriesReady?.(this.mainSeries);
   }
 
   rebuildVolumeSeries() {
@@ -577,7 +615,7 @@ export class ChartEngine {
     }
   }
 
-  emitCrosshair(time) {
+  emitCrosshair(time, fromPointer = false, rawTime = null) {
     if (!this.candles.length) return;
     let candle = this.candles[this.candles.length - 1];
     if (time != null) {
@@ -622,6 +660,8 @@ export class ChartEngine {
       candle,
       precision: this.precision,
       overlayValues,
+      fromPointer,
+      rawTime,
     });
   }
 
@@ -701,11 +741,21 @@ export class ChartEngine {
   }
 
   applyLiveBar(bar) {
-    if (!this.candles.length) return;
-    const last = this.candles[this.candles.length - 1];
-    if (bar.time < last.time) return;
+    if (!this.fullCandles.length) return;
+    const lastFull = this.fullCandles[this.fullCandles.length - 1];
+    if (bar.time < lastFull.time) return;
 
-    if (bar.time === last.time) {
+    if (bar.time === lastFull.time) {
+      this.fullCandles[this.fullCandles.length - 1] = bar;
+    } else {
+      this.fullCandles.push(bar);
+    }
+
+    // Do not disrupt active Bar Replay playback with live ticks
+    if (this.replay) return;
+
+    const last = this.candles[this.candles.length - 1];
+    if (last && bar.time === last.time) {
       this.candles[this.candles.length - 1] = bar;
     } else {
       this.candles.push(bar);
@@ -741,5 +791,239 @@ export class ChartEngine {
     }
 
     this.onLiveTick?.(bar);
+  }
+
+  // ---- Bar Replay Engine ----
+
+  stopReplayTimer() {
+    if (this.replay?.timer) {
+      clearInterval(this.replay.timer);
+      this.replay.timer = null;
+    }
+  }
+
+  getReplayState() {
+    if (!this.replay) return null;
+    const current = this.fullCandles[this.replay.index];
+    return {
+      index: this.replay.index,
+      total: this.fullCandles.length,
+      playing: this.replay.playing,
+      speed: this.replay.speed,
+      time: current?.time ?? null,
+      close: current?.close ?? null,
+    };
+  }
+
+  startReplayByTime(time) {
+    if (!this.fullCandles.length) return;
+    let idx = this.fullCandles.findIndex((c) => c.time >= time);
+    if (idx === -1) idx = this.fullCandles.length - 1;
+    idx = Math.max(5, Math.min(this.fullCandles.length - 2, idx));
+    this.startReplayAt(idx);
+  }
+
+  startReplayAt(index) {
+    if (this.fullCandles.length < 10) return;
+    const clamped = Math.max(5, Math.min(this.fullCandles.length - 1, Math.round(index)));
+    this.stopReplayTimer();
+    this.disconnectStream();
+
+    this.replay = {
+      index: clamped,
+      playing: false,
+      speed: this.replay?.speed || 2,
+      timer: null,
+    };
+
+    this.applyReplaySlice();
+    this.onStreamState?.('replay');
+    this.onReplayChange?.(this.getReplayState());
+  }
+
+  applyReplaySlice() {
+    if (!this.replay) return;
+    this.candles = this.fullCandles.slice(0, this.replay.index + 1);
+    const theme = getTheme(this.themeId).chart;
+
+    if (this.mainSeries) {
+      if (this.chartType === 'line' || this.chartType === 'area') {
+        this.mainSeries.setData(this.candles.map((c) => ({ time: c.time, value: c.close })));
+      } else if (this.chartType === 'heikin') {
+        this.mainSeries.setData(toHeikinAshi(this.candles));
+      } else {
+        this.mainSeries.setData(this.candles);
+      }
+    }
+
+    if (this.volumeSeries && this.showVolume) {
+      this.volumeSeries.setData(
+        this.candles.map((c) => ({
+          time: c.time,
+          value: c.volume || 0,
+          color: c.close >= c.open ? theme.volUp : theme.volDown,
+        }))
+      );
+    }
+
+    this.refreshIndicatorsDataOnly();
+    const last = this.candles[this.candles.length - 1];
+    if (last) this.onLiveTick?.(last);
+    this.emitCrosshair(null);
+  }
+
+  stepReplay(delta = 1) {
+    if (!this.replay) return false;
+    const nextIdx = Math.max(5, Math.min(this.fullCandles.length - 1, this.replay.index + delta));
+    if (nextIdx === this.replay.index) {
+      if (this.replay.playing) {
+        this.replay.playing = false;
+        this.stopReplayTimer();
+        this.onReplayChange?.(this.getReplayState());
+      }
+      return false;
+    }
+
+    if (delta === 1 && nextIdx === this.replay.index + 1) {
+      this.replay.index = nextIdx;
+      const bar = this.fullCandles[nextIdx];
+      this.candles.push(bar);
+      const theme = getTheme(this.themeId).chart;
+
+      if (this.mainSeries) {
+        if (this.chartType === 'line' || this.chartType === 'area') {
+          this.mainSeries.update({ time: bar.time, value: bar.close });
+        } else if (this.chartType === 'heikin') {
+          const ha = toHeikinAshi(this.candles);
+          this.mainSeries.update(ha[ha.length - 1]);
+        } else {
+          this.mainSeries.update(bar);
+        }
+      }
+      if (this.volumeSeries && this.showVolume) {
+        this.volumeSeries.update({
+          time: bar.time,
+          value: bar.volume || 0,
+          color: bar.close >= bar.open ? theme.volUp : theme.volDown,
+        });
+      }
+      this.refreshIndicatorsDataOnly();
+      this.onLiveTick?.(bar);
+      this.emitCrosshair(null);
+    } else {
+      this.replay.index = nextIdx;
+      this.applyReplaySlice();
+    }
+
+    if (this.replay.index >= this.fullCandles.length - 1 && this.replay.playing) {
+      this.replay.playing = false;
+      this.stopReplayTimer();
+    }
+    this.onReplayChange?.(this.getReplayState());
+    return true;
+  }
+
+  toggleReplayPlay() {
+    if (!this.replay) return;
+    if (this.replay.playing) {
+      this.replay.playing = false;
+      this.stopReplayTimer();
+    } else {
+      if (this.replay.index >= this.fullCandles.length - 1) {
+        this.replay.index = Math.max(5, this.fullCandles.length - 50);
+        this.applyReplaySlice();
+      }
+      this.replay.playing = true;
+      this.startReplayInterval();
+    }
+    this.onReplayChange?.(this.getReplayState());
+  }
+
+  setReplaySpeed(speed) {
+    if (!this.replay) return;
+    this.replay.speed = Number(speed) || 2;
+    if (this.replay.playing) {
+      this.stopReplayTimer();
+      this.startReplayInterval();
+    }
+    this.onReplayChange?.(this.getReplayState());
+  }
+
+  startReplayInterval() {
+    this.stopReplayTimer();
+    const intervalMs = Math.max(40, Math.round(1000 / (this.replay.speed || 2)));
+    this.replay.timer = setInterval(() => this.stepReplay(1), intervalMs);
+  }
+
+  exitReplay() {
+    if (!this.replay) return;
+    this.stopReplayTimer();
+    this.replay = null;
+    this.candles = this.fullCandles.slice();
+    this.rebuildMainSeries();
+    this.rebuildVolumeSeries();
+    this.renderAllIndicators();
+    const last = this.candles[this.candles.length - 1];
+    if (last) this.onLiveTick?.(last);
+    this.emitCrosshair(null);
+    this.onReplayChange?.(null);
+    this.connectStream(this.savedStream);
+  }
+
+  // ---- Multi-Chart Crosshair Sync ----
+
+  syncCrosshairAtTime(time) {
+    if (!this.mainChart || !this.mainSeries || !this.candles.length) return;
+    this.isSyncingCrosshair = true;
+    try {
+      if (time == null) {
+        try {
+          this.mainChart.clearCrosshairPosition();
+        } catch {
+          // ignore
+        }
+        this.emitCrosshair(null, false, null);
+        return;
+      }
+
+      // Find closest candle <= time
+      let lo = 0;
+      let hi = this.candles.length - 1;
+      let bestIdx = 0;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        if (this.candles[mid].time <= time) {
+          bestIdx = mid;
+          lo = mid + 1;
+        } else {
+          hi = mid - 1;
+        }
+      }
+      const target = this.candles[bestIdx];
+      if (!target) return;
+      try {
+        this.mainChart.setCrosshairPosition(target.close, target.time, this.mainSeries);
+      } catch {
+        // ignore if outside visible range
+      }
+      this.emitCrosshair(target.time, false, target.time);
+    } finally {
+      this.isSyncingCrosshair = false;
+    }
+  }
+
+  dispose() {
+    this.stopReplayTimer();
+    this.disconnectStream();
+    this.resizeObserver?.disconnect();
+    this.clearSubpanes();
+    try {
+      this.mainChart?.remove();
+    } catch {
+      // ignore
+    }
+    this.mainChart = null;
+    this.mainSeries = null;
+    this.volumeSeries = null;
   }
 }

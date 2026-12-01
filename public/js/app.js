@@ -1,4 +1,5 @@
 import { ChartEngine, formatCompactVolume, formatPrice, inferPriceFormat } from './chartEngine.js';
+import { DRAWING_COLORS, DRAWING_TOOLS, DrawingsController } from './drawings.js';
 import {
   COLOR_PALETTE,
   INDICATOR_CATALOG,
@@ -29,6 +30,13 @@ const CHART_STYLES = [
   { id: 'bars', name: 'OHLC Bars', desc: 'Traditional high-low bars' },
 ];
 
+const LAYOUTS = [
+  { id: '1', label: '1', name: 'Single Chart', desc: 'Full-screen focus view', count: 1 },
+  { id: '2h', label: '2H', name: '2 Side-by-Side', desc: 'Compare 2 charts horizontally', count: 2 },
+  { id: '2v', label: '2V', name: '2 Stacked', desc: 'Great for mobile portrait & multi-TF', count: 2 },
+  { id: '2x2', label: '2×2', name: '2 × 2 Grid', desc: '4 simultaneous charts', count: 4 },
+];
+
 const MARKET_TABS = [
   { id: 'favorites', label: '★ Watch' },
   { id: 'us', label: 'US' },
@@ -38,35 +46,83 @@ const MARKET_TABS = [
   { id: 'indices', label: 'Indices' },
 ];
 
-const DEFAULT_STATE = {
-  symbol: 'BTC-USD',
-  interval: '1h',
-  chartType: 'candles',
-  theme: 'obsidian',
-  showVolume: true,
-  priceScaleMode: 'normal',
-  indicators: [
-    { id: 'ema-20', type: 'ema', visible: true, params: { length: 20 }, color: '#38bdf8' },
-    { id: 'ema-50', type: 'ema', visible: true, params: { length: 50 }, color: '#f59e0b' },
-    { id: 'rsi-14', type: 'rsi', visible: true, params: { length: 14 }, color: '#22c55e' },
-  ],
-  favorites: ['BTC-USD', 'ETH-USD', 'SOL-USD', 'NVDA', 'AAPL', 'SPY', 'QQQ', 'EURUSD=X', 'GC=F', '^GSPC'],
+const TOOL_SVGS = {
+  cursor: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5 3.5l10 7.2-4.8 1-2.2 4.8L5 3.5z" stroke-linejoin="round"/></svg>',
+  trend: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7"><line x1="4" y1="15" x2="16" y2="5" stroke-linecap="round"/><circle cx="4" cy="15" r="1.8" fill="currentColor"/><circle cx="16" cy="5" r="1.8" fill="currentColor"/></svg>',
+  ray: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7"><line x1="4" y1="15" x2="16.5" y2="4.5" stroke-linecap="round"/><path d="M12.5 4.5h4v4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="4" cy="15" r="1.8" fill="currentColor"/></svg>',
+  hline: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7"><line x1="2.5" y1="10" x2="17.5" y2="10" stroke-linecap="round"/><circle cx="10" cy="10" r="2" fill="currentColor"/></svg>',
+  hray: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7"><line x1="5" y1="10" x2="17.5" y2="10" stroke-linecap="round"/><circle cx="5" cy="10" r="2" fill="currentColor"/></svg>',
+  vline: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7"><line x1="10" y1="2.5" x2="10" y2="17.5" stroke-dasharray="3 2.5" stroke-linecap="round"/><circle cx="10" cy="10" r="2" fill="currentColor"/></svg>',
+  rect: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3.5" y="5" width="13" height="10" rx="1.5" fill="currentColor" fill-opacity="0.14"/></svg>',
+  fib: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="3" y1="4.5" x2="17" y2="4.5"/><line x1="3" y1="8.5" x2="17" y2="8.5" stroke-dasharray="2.5 2"/><line x1="3" y1="12" x2="17" y2="12"/><line x1="3" y1="15.5" x2="17" y2="15.5"/></svg>',
+  magnet: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5.5 4.5v5.5a4.5 4.5 0 009 0V4.5" stroke-linecap="round"/><line x1="4" y1="4.5" x2="7" y2="4.5" stroke-linecap="round"/><line x1="13" y1="4.5" x2="16" y2="4.5" stroke-linecap="round"/></svg>',
+  trash: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4.5 6h11M7.5 6V4.5a1 1 0 011-1h3a1 1 0 011 1V6M6 6l.8 9.8a1 1 0 001 .9h4.4a1 1 0 001-.9L14 6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
 };
 
+const DEFAULT_CHARTS = [
+  {
+    symbol: 'BTC-USD',
+    interval: '1h',
+    chartType: 'candles',
+    showVolume: true,
+    priceScaleMode: 'normal',
+    indicators: [
+      { id: 'ema-20', type: 'ema', visible: true, params: { length: 20 }, color: '#38bdf8' },
+      { id: 'ema-50', type: 'ema', visible: true, params: { length: 50 }, color: '#f59e0b' },
+      { id: 'rsi-14', type: 'rsi', visible: true, params: { length: 14 }, color: '#22c55e' },
+    ],
+  },
+  {
+    symbol: 'NVDA',
+    interval: '1d',
+    chartType: 'candles',
+    showVolume: true,
+    priceScaleMode: 'normal',
+    indicators: [{ id: 'ema-20-2', type: 'ema', visible: true, params: { length: 20 }, color: '#38bdf8' }],
+  },
+  {
+    symbol: 'EURUSD=X',
+    interval: '1h',
+    chartType: 'candles',
+    showVolume: false,
+    priceScaleMode: 'normal',
+    indicators: [{ id: 'bb-20-3', type: 'bb', visible: true, params: { length: 20, mult: 2 }, color: '#38bdf8' }],
+  },
+  {
+    symbol: 'GC=F',
+    interval: '4h',
+    chartType: 'candles',
+    showVolume: true,
+    priceScaleMode: 'normal',
+    indicators: [{ id: 'ema-50-4', type: 'ema', visible: true, params: { length: 50 }, color: '#f59e0b' }],
+  },
+];
+
 const appState = {
-  ...DEFAULT_STATE,
-  meta: null,
+  theme: 'obsidian',
+  layout: '1',
+  activeChartIndex: 0,
+  layoutSync: { symbol: false, interval: false, crosshair: true },
+  magnet: false,
+  charts: structuredClone(DEFAULT_CHARTS),
+  drawings: {},
+  favorites: ['BTC-USD', 'ETH-USD', 'SOL-USD', 'NVDA', 'AAPL', 'SPY', 'QQQ', 'EURUSD=X', 'GC=F', '^GSPC'],
+
   markets: [],
   quotes: new Map(),
   sidebarTab: 'favorites',
   sidebarFilter: '',
-  activeSheet: null, // 'markets' | 'indicators' | 'edit-indicator' | 'style' | 'settings'
+  activeSheet: null,
   editingIndicatorId: null,
-  loadSeq: 0,
+  mobileDrawOpen: false,
   deferredInstallPrompt: null,
 };
 
-// DOM references
+// Runtime mounted chart panes: [{ index, cellEl, miniSymEl, miniIvEl, miniPriceEl, miniPctEl, ohlcBar, ohlcO/H/L/C/V, overlayLegend, loadingEl, loadingText, errorEl, errorText, engine, drawings, meta, loadSeq, lastOverlayValues, pollTimer, replayPicking }]
+let mountedPanes = [];
+let syncClient = null;
+let quotePollTimer = null;
+
 const dom = {
   symbolTrigger: document.getElementById('symbol-trigger'),
   headerSymbol: document.getElementById('header-symbol'),
@@ -83,6 +139,9 @@ const dom = {
   desktopStyleLabel: document.getElementById('desktop-style-label'),
   desktopIndBtn: document.getElementById('desktop-indicators-btn'),
   desktopIndCount: document.getElementById('desktop-ind-count'),
+  desktopReplayBtn: document.getElementById('desktop-replay-btn'),
+  desktopLayoutBtn: document.getElementById('desktop-layout-btn'),
+  desktopLayoutLabel: document.getElementById('desktop-layout-label'),
   mobileIndCount: document.getElementById('mobile-ind-count'),
 
   btnScaleLog: document.getElementById('btn-scale-log'),
@@ -101,26 +160,17 @@ const dom = {
   sidebarSearch: document.getElementById('sidebar-search'),
   sidebarMarketList: document.getElementById('sidebar-market-list'),
 
+  drawRail: document.getElementById('draw-rail'),
+  chartsGrid: document.getElementById('charts-grid'),
+  floatingDrawBar: document.getElementById('floating-draw-bar'),
+  replayBar: document.getElementById('replay-bar'),
+  mobileDrawStrip: document.getElementById('mobile-draw-strip'),
+
   mobileMarketsBtn: document.getElementById('mobile-markets-btn'),
+  mobileDrawBtn: document.getElementById('mobile-draw-btn'),
   mobileIndicatorsBtn: document.getElementById('mobile-indicators-btn'),
-  mobileStyleBtn: document.getElementById('mobile-style-btn'),
+  mobileToolsBtn: document.getElementById('mobile-tools-btn'),
   mobileSettingsBtn: document.getElementById('mobile-settings-btn'),
-
-  ohlcBar: document.getElementById('ohlc-bar'),
-  ohlcO: document.getElementById('ohlc-o'),
-  ohlcH: document.getElementById('ohlc-h'),
-  ohlcL: document.getElementById('ohlc-l'),
-  ohlcC: document.getElementById('ohlc-c'),
-  ohlcV: document.getElementById('ohlc-v'),
-  overlayLegend: document.getElementById('overlay-legend'),
-
-  mainChart: document.getElementById('main-chart'),
-  subpanesContainer: document.getElementById('subpanes-container'),
-  chartLoading: document.getElementById('chart-loading'),
-  loadingText: document.getElementById('loading-text'),
-  chartError: document.getElementById('chart-error'),
-  errorText: document.getElementById('error-text'),
-  retryBtn: document.getElementById('retry-btn'),
 
   sheetBackdrop: document.getElementById('sheet-backdrop'),
   sheetTitle: document.getElementById('sheet-title'),
@@ -133,13 +183,7 @@ const dom = {
   authError: document.getElementById('auth-error'),
 };
 
-let chartEngine = null;
-let syncClient = null;
-let quotePollTimer = null;
-let activeCandlePollTimer = null;
-let lastOverlayValues = {};
-
-// ---- Helpers ----
+// ---- State Helpers ----
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -149,22 +193,73 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
+function getLayoutCount(layoutId = appState.layout) {
+  return LAYOUTS.find((l) => l.id === layoutId)?.count || 1;
+}
+
+function getActivePane() {
+  return mountedPanes[appState.activeChartIndex] || mountedPanes[0] || null;
+}
+
+function getActiveConfig() {
+  return appState.charts[appState.activeChartIndex] || appState.charts[0];
+}
+
 function getSyncedSnapshot() {
   return {
-    symbol: appState.symbol,
-    interval: appState.interval,
-    chartType: appState.chartType,
     theme: appState.theme,
-    showVolume: appState.showVolume,
-    priceScaleMode: appState.priceScaleMode,
-    indicators: appState.indicators,
+    layout: appState.layout,
+    activeChartIndex: appState.activeChartIndex,
+    layoutSync: appState.layoutSync,
+    magnet: appState.magnet,
+    charts: appState.charts,
+    drawings: appState.drawings,
     favorites: appState.favorites,
   };
 }
 
 function persistState(patch) {
-  Object.assign(appState, patch);
+  if (patch.drawings) {
+    appState.drawings = { ...appState.drawings, ...patch.drawings };
+  }
+  if (patch.layoutSync) {
+    appState.layoutSync = { ...appState.layoutSync, ...patch.layoutSync };
+  }
+  for (const [k, v] of Object.entries(patch)) {
+    if (k !== 'drawings' && k !== 'layoutSync') appState[k] = v;
+  }
   syncClient?.queueSave(patch, getSyncedSnapshot());
+}
+
+function normalizeIncomingState(raw) {
+  if (!raw || typeof raw !== 'object') return;
+  if (raw.theme) appState.theme = raw.theme;
+  if (raw.layout && LAYOUTS.some((l) => l.id === raw.layout)) appState.layout = raw.layout;
+  if (raw.layoutSync) appState.layoutSync = { ...appState.layoutSync, ...raw.layoutSync };
+  if (raw.magnet !== undefined) appState.magnet = Boolean(raw.magnet);
+  if (Array.isArray(raw.favorites)) appState.favorites = raw.favorites;
+  if (raw.drawings && typeof raw.drawings === 'object') appState.drawings = raw.drawings;
+
+  if (Array.isArray(raw.charts) && raw.charts.length > 0) {
+    appState.charts = DEFAULT_CHARTS.map((def, i) => ({
+      ...structuredClone(def),
+      ...(raw.charts[i] || {}),
+      indicators: Array.isArray(raw.charts[i]?.indicators)
+        ? raw.charts[i].indicators
+        : structuredClone(def.indicators),
+    }));
+  } else if (raw.symbol) {
+    // Migrate v1 cached state
+    appState.charts[0].symbol = raw.symbol;
+    if (raw.interval) appState.charts[0].interval = raw.interval;
+    if (raw.chartType) appState.charts[0].chartType = raw.chartType;
+    if (raw.showVolume !== undefined) appState.charts[0].showVolume = raw.showVolume;
+    if (raw.priceScaleMode) appState.charts[0].priceScaleMode = raw.priceScaleMode;
+    if (Array.isArray(raw.indicators)) appState.charts[0].indicators = raw.indicators;
+  }
+
+  const maxIdx = getLayoutCount(appState.layout) - 1;
+  appState.activeChartIndex = Math.max(0, Math.min(maxIdx, Number(raw.activeChartIndex) || 0));
 }
 
 function updateSyncBadge(status) {
@@ -179,85 +274,328 @@ function updateSyncBadge(status) {
   dom.syncText.textContent = labels[status] || 'Synced';
 }
 
-function updateStreamBadge(mode) {
+function updateStreamBadge(mode, meta) {
   dom.streamBadge.classList.toggle('is-live', mode === 'live');
-  if (mode === 'live') {
+  dom.streamBadge.classList.toggle('is-replay', mode === 'replay');
+  if (mode === 'replay') {
+    dom.streamLabel.textContent = 'Replay';
+  } else if (mode === 'live') {
     dom.streamLabel.textContent = 'Live';
   } else if (mode === 'connecting' || mode === 'reconnecting') {
     dom.streamLabel.textContent = 'Sync…';
   } else {
-    dom.streamLabel.textContent = appState.meta?.provider === 'Binance' ? 'Live' : 'Delayed';
+    dom.streamLabel.textContent = meta?.provider === 'Binance' ? 'Live' : 'Delayed';
   }
 }
 
-function updateHeaderQuote(price, prevClose) {
-  const precision = inferPriceFormat(appState.symbol, price).precision;
-  dom.headerPrice.textContent = formatPrice(price, precision);
-  if (prevClose != null && prevClose !== 0 && Number.isFinite(price)) {
-    const diff = price - prevClose;
-    const pct = (diff / prevClose) * 100;
-    const sign = diff >= 0 ? '+' : '';
-    dom.headerChange.textContent = `${sign}${pct.toFixed(2)}%`;
-    dom.headerChange.classList.toggle('up', diff >= 0);
-    dom.headerChange.classList.toggle('down', diff < 0);
+function updateHeaderForActivePane() {
+  const pane = getActivePane();
+  const cfg = getActiveConfig();
+  if (!cfg) return;
+
+  dom.headerSymbol.textContent = pane?.meta?.symbol || cfg.symbol;
+  dom.headerExchange.textContent = pane?.meta?.exchange || pane?.meta?.provider || '';
+  dom.headerName.textContent = pane?.meta?.name || cfg.symbol;
+
+  if (pane?.meta) {
+    const price = pane.livePrice ?? pane.meta.price;
+    const prev = pane.meta.prevClose;
+    const precision = inferPriceFormat(cfg.symbol, price).precision;
+    dom.headerPrice.textContent = formatPrice(price, precision);
+    if (prev != null && prev !== 0 && Number.isFinite(price)) {
+      const diff = price - prev;
+      const pct = (diff / prev) * 100;
+      dom.headerChange.textContent = `${diff >= 0 ? '+' : ''}${pct.toFixed(2)}%`;
+      dom.headerChange.classList.toggle('up', diff >= 0);
+      dom.headerChange.classList.toggle('down', diff < 0);
+    } else {
+      dom.headerChange.textContent = '—';
+      dom.headerChange.classList.remove('up', 'down');
+    }
+    document.title = `${cfg.symbol} ${formatPrice(price, precision)} · PulseCharts`;
+    updateStreamBadge(pane.streamMode || 'polling', pane.meta);
   } else {
+    dom.headerPrice.textContent = '—';
     dom.headerChange.textContent = '—';
     dom.headerChange.classList.remove('up', 'down');
   }
-  document.title = `${appState.symbol} ${formatPrice(price, precision)} · PulseCharts`;
+
+  renderIntervalButtons();
+  renderToolbarStates();
+  renderDrawControls();
+  renderFloatingDrawBar();
+  renderReplayBar();
+  renderSidebarMarketList();
 }
 
-// ---- Render UI Controls ----
-
-function renderIntervalButtons() {
-  const makeHtml = () =>
-    INTERVALS.map(
-      (iv) =>
-        `<button class="tf-btn ${appState.interval === iv.id ? 'active' : ''}" data-iv="${iv.id}" type="button">${iv.label}</button>`
-    ).join('');
-
-  dom.desktopIntervals.innerHTML = makeHtml();
-  dom.mobileIntervals.innerHTML = makeHtml();
-
-  for (const container of [dom.desktopIntervals, dom.mobileIntervals]) {
-    container.querySelectorAll('.tf-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const iv = btn.dataset.iv;
-        if (iv === appState.interval) return;
-        persistState({ interval: iv });
-        renderIntervalButtons();
-        loadActiveMarket();
-      });
-    });
+function updatePaneMiniHeader(pane) {
+  const cfg = appState.charts[pane.index];
+  if (!cfg) return;
+  pane.miniSymEl.textContent = pane.meta?.symbol || cfg.symbol;
+  pane.miniIvEl.textContent = INTERVALS.find((i) => i.id === cfg.interval)?.label || cfg.interval;
+  if (pane.meta) {
+    const price = pane.livePrice ?? pane.meta.price;
+    const prev = pane.meta.prevClose;
+    const precision = inferPriceFormat(cfg.symbol, price).precision;
+    pane.miniPriceEl.textContent = formatPrice(price, precision);
+    if (prev != null && prev !== 0 && Number.isFinite(price)) {
+      const diff = price - prev;
+      const pct = (diff / prev) * 100;
+      pane.miniPctEl.textContent = `${diff >= 0 ? '+' : ''}${pct.toFixed(2)}%`;
+      pane.miniPctEl.className = `cell-mini-pct mono ${diff >= 0 ? 'up' : 'down'}`;
+    } else {
+      pane.miniPctEl.textContent = '';
+    }
   }
 }
 
-function renderToolbarStates() {
-  const styleObj = CHART_STYLES.find((s) => s.id === appState.chartType) || CHART_STYLES[0];
-  dom.desktopStyleLabel.textContent = styleObj.name;
+// ---- Multi-Chart Layout Mounting ----
 
-  const activeCount = appState.indicators.filter((i) => i.visible !== false).length;
-  dom.desktopIndCount.textContent = String(activeCount);
-  dom.mobileIndCount.textContent = String(activeCount);
-
-  dom.btnScaleLog.classList.toggle('active', appState.priceScaleMode === 'log');
-  dom.btnScalePct.classList.toggle('active', appState.priceScaleMode === 'percentage');
-  dom.mobileLogBtn.classList.toggle('active', appState.priceScaleMode === 'log');
+function disposeMountedPanes() {
+  for (const pane of mountedPanes) {
+    clearInterval(pane.pollTimer);
+    pane.drawings?.dispose();
+    pane.engine?.dispose();
+  }
+  mountedPanes = [];
+  dom.chartsGrid.innerHTML = '';
 }
 
-function renderOverlayLegend() {
-  const overlays = appState.indicators.filter((ind) => INDICATOR_CATALOG[ind.type]?.category === 'overlay');
+function buildChartCellDom(index) {
+  const cell = document.createElement('div');
+  cell.className = `chart-cell ${index === appState.activeChartIndex ? 'is-active' : ''}`;
+  cell.dataset.index = String(index);
+  cell.innerHTML = `
+    <div class="cell-mini-bar">
+      <div class="cell-mini-left">
+        <span class="cell-badge-num">${index + 1}</span>
+        <span class="cell-mini-sym"></span>
+        <span class="cell-mini-iv"></span>
+      </div>
+      <div class="cell-mini-right">
+        <span class="cell-mini-price mono"></span>
+        <span class="cell-mini-pct mono"></span>
+      </div>
+    </div>
+    <div class="chart-stage">
+      <div class="chart-hud" aria-live="off">
+        <div class="ohlc-bar mono">
+          <span class="ohlc-item"><span class="ohlc-k">O</span><span class="ohlc-o-val">—</span></span>
+          <span class="ohlc-item"><span class="ohlc-k">H</span><span class="ohlc-h-val">—</span></span>
+          <span class="ohlc-item"><span class="ohlc-k">L</span><span class="ohlc-l-val">—</span></span>
+          <span class="ohlc-item"><span class="ohlc-k">C</span><span class="ohlc-c-val">—</span></span>
+          <span class="ohlc-item"><span class="ohlc-k">V</span><span class="ohlc-v-val">—</span></span>
+        </div>
+        <div class="overlay-legend"></div>
+      </div>
+      <div class="main-chart"></div>
+      <div class="subpanes-container"></div>
+      <div class="chart-overlay loading-overlay hidden" role="status">
+        <div class="spinner"></div>
+        <span class="loading-text">Loading market data…</span>
+      </div>
+      <div class="chart-overlay error-overlay hidden" role="alert">
+        <p class="error-message">Unable to load chart data.</p>
+        <button class="primary-btn retry-btn" type="button">Retry</button>
+      </div>
+    </div>
+  `;
+  return cell;
+}
+
+function mountLayout(layoutId = appState.layout) {
+  disposeMountedPanes();
+  const count = getLayoutCount(layoutId);
+  dom.chartsGrid.setAttribute('data-layout', layoutId);
+  if (appState.activeChartIndex >= count) appState.activeChartIndex = 0;
+
+  for (let i = 0; i < count; i++) {
+    const cfg = appState.charts[i];
+    const cellEl = buildChartCellDom(i);
+    dom.chartsGrid.appendChild(cellEl);
+
+    const pane = {
+      index: i,
+      cellEl,
+      miniSymEl: cellEl.querySelector('.cell-mini-sym'),
+      miniIvEl: cellEl.querySelector('.cell-mini-iv'),
+      miniPriceEl: cellEl.querySelector('.cell-mini-price'),
+      miniPctEl: cellEl.querySelector('.cell-mini-pct'),
+      ohlcBar: cellEl.querySelector('.ohlc-bar'),
+      ohlcO: cellEl.querySelector('.ohlc-o-val'),
+      ohlcH: cellEl.querySelector('.ohlc-h-val'),
+      ohlcL: cellEl.querySelector('.ohlc-l-val'),
+      ohlcC: cellEl.querySelector('.ohlc-c-val'),
+      ohlcV: cellEl.querySelector('.ohlc-v-val'),
+      overlayLegend: cellEl.querySelector('.overlay-legend'),
+      mainChartEl: cellEl.querySelector('.main-chart'),
+      subpanesEl: cellEl.querySelector('.subpanes-container'),
+      loadingEl: cellEl.querySelector('.loading-overlay'),
+      loadingText: cellEl.querySelector('.loading-text'),
+      errorEl: cellEl.querySelector('.error-overlay'),
+      errorText: cellEl.querySelector('.error-message'),
+      meta: null,
+      livePrice: null,
+      streamMode: 'polling',
+      loadSeq: 0,
+      lastOverlayValues: {},
+      pollTimer: null,
+      replayPicking: false,
+      engine: null,
+      drawings: null,
+    };
+
+    cellEl.addEventListener('pointerdown', () => {
+      if (appState.activeChartIndex !== i) {
+        setActiveChart(i);
+      }
+    }, true);
+
+    cellEl.querySelector('.retry-btn').addEventListener('click', () => loadPaneMarket(pane));
+
+    pane.engine = new ChartEngine({
+      mainContainer: pane.mainChartEl,
+      subpanesContainer: pane.subpanesEl,
+      onCrosshair: (payload) => handlePaneCrosshair(pane, payload),
+      onLiveTick: (bar) => {
+        pane.livePrice = bar.close;
+        updatePaneMiniHeader(pane);
+        if (pane.index === appState.activeChartIndex) {
+          updateHeaderForActivePane();
+        }
+      },
+      onStreamState: (mode) => {
+        pane.streamMode = mode;
+        if (pane.index === appState.activeChartIndex) {
+          updateStreamBadge(mode, pane.meta);
+        }
+      },
+      onEditIndicator: (indId) => {
+        setActiveChart(pane.index);
+        openEditIndicatorSheet(indId);
+      },
+      onToggleIndicator: (indId) => {
+        setActiveChart(pane.index);
+        toggleIndicator(indId);
+      },
+      onRemoveIndicator: (indId) => {
+        setActiveChart(pane.index);
+        removeIndicator(indId);
+      },
+      onMainSeriesReady: (series) => {
+        pane.drawings?.attachToSeries(series);
+      },
+      onReplayChange: () => {
+        if (pane.index === appState.activeChartIndex) {
+          renderReplayBar();
+          renderToolbarStates();
+        }
+      },
+    });
+
+    pane.drawings = new DrawingsController(pane.engine, {
+      onDrawingsChange: (items) => {
+        const sym = appState.charts[pane.index].symbol.toUpperCase();
+        persistState({ drawings: { [sym]: items } });
+        // Mirror drawings to any sibling chart showing the same symbol
+        for (const other of mountedPanes) {
+          if (other !== pane && appState.charts[other.index].symbol.toUpperCase() === sym) {
+            other.drawings.setItems(items);
+          }
+        }
+      },
+      onSelectionChange: () => {
+        if (pane.index === appState.activeChartIndex) {
+          renderFloatingDrawBar();
+        }
+      },
+      onToolChange: () => {
+        if (pane.index === appState.activeChartIndex) {
+          renderDrawControls();
+          renderFloatingDrawBar();
+        }
+      },
+      onPickReplayBar: (time) => {
+        pane.replayPicking = false;
+        pane.drawings.setReplayPickMode(false);
+        pane.engine.startReplayByTime(time);
+        renderReplayBar();
+        renderToolbarStates();
+      },
+    });
+
+    pane.drawings.setMagnet(appState.magnet);
+    pane.drawings.setItems(appState.drawings[cfg.symbol.toUpperCase()] || []);
+
+    pane.engine.setTheme(appState.theme);
+    pane.engine.setChartType(cfg.chartType);
+    pane.engine.setShowVolume(cfg.showVolume);
+    pane.engine.setPriceScaleMode(cfg.priceScaleMode);
+    pane.engine.setIndicators(cfg.indicators);
+
+    updatePaneMiniHeader(pane);
+    mountedPanes.push(pane);
+  }
+
+  updateHeaderForActivePane();
+  Promise.all(mountedPanes.map((pane) => loadPaneMarket(pane)));
+}
+
+function setActiveChart(index, { syncSave = false } = {}) {
+  const maxIdx = mountedPanes.length - 1;
+  const clamped = Math.max(0, Math.min(maxIdx, index));
+  const prevPane = getActivePane();
+  if (prevPane && prevPane.index !== clamped) {
+    // Disarm active drawing tool on previous pane cleanly
+    if (prevPane.drawings.tool !== 'cursor') prevPane.drawings.setTool('cursor', { silent: true });
+    prevPane.drawings.select(null);
+  }
+
+  appState.activeChartIndex = clamped;
+  mountedPanes.forEach((p, idx) => {
+    p.cellEl.classList.toggle('is-active', idx === clamped);
+  });
+  if (syncSave) persistState({ activeChartIndex: clamped });
+  updateHeaderForActivePane();
+}
+
+function handlePaneCrosshair(pane, { candle, precision, overlayValues, fromPointer, rawTime }) {
+  if (!candle) return;
+  pane.ohlcO.textContent = formatPrice(candle.open, precision);
+  pane.ohlcH.textContent = formatPrice(candle.high, precision);
+  pane.ohlcL.textContent = formatPrice(candle.low, precision);
+  pane.ohlcC.textContent = formatPrice(candle.close, precision);
+  pane.ohlcV.textContent = formatCompactVolume(candle.volume);
+  const up = candle.close >= candle.open;
+  pane.ohlcBar.classList.toggle('up', up);
+  pane.ohlcBar.classList.toggle('down', !up);
+
+  pane.lastOverlayValues = overlayValues || {};
+  renderPaneOverlayLegend(pane);
+
+  if (fromPointer && appState.layoutSync.crosshair && mountedPanes.length > 1) {
+    for (const other of mountedPanes) {
+      if (other !== pane) {
+        other.engine.syncCrosshairAtTime(rawTime);
+      }
+    }
+  }
+}
+
+function renderPaneOverlayLegend(pane) {
+  const cfg = appState.charts[pane.index];
+  const overlays = (cfg?.indicators || []).filter((ind) => INDICATOR_CATALOG[ind.type]?.category === 'overlay');
   if (!overlays.length) {
-    dom.overlayLegend.innerHTML = '';
+    pane.overlayLegend.innerHTML = '';
     return;
   }
 
-  dom.overlayLegend.innerHTML = overlays
+  pane.overlayLegend.innerHTML = overlays
     .map((ind) => {
-      const vals = lastOverlayValues[ind.id];
+      const vals = pane.lastOverlayValues[ind.id];
       const valText =
         vals && vals.length
-          ? vals.map((v) => formatPrice(v, chartEngine?.precision ?? 2)).join(' / ')
+          ? vals.map((v) => formatPrice(v, pane.engine?.precision ?? 2)).join(' / ')
           : '';
       const hidden = ind.visible === false;
       return `
@@ -273,92 +611,45 @@ function renderOverlayLegend() {
     })
     .join('');
 
-  dom.overlayLegend.querySelectorAll('.ind-chip').forEach((chip) => {
+  pane.overlayLegend.querySelectorAll('.ind-chip').forEach((chip) => {
     const id = chip.dataset.id;
-    chip.querySelector('[data-act="toggle"]').addEventListener('click', () => toggleIndicator(id));
-    chip.querySelector('[data-act="edit"]').addEventListener('click', () => openEditIndicatorSheet(id));
-    chip.querySelector('[data-act="remove"]').addEventListener('click', () => removeIndicator(id));
+    chip.querySelector('[data-act="toggle"]').addEventListener('click', (e) => {
+      e.stopPropagation();
+      setActiveChart(pane.index);
+      toggleIndicator(id);
+    });
+    chip.querySelector('[data-act="edit"]').addEventListener('click', (e) => {
+      e.stopPropagation();
+      setActiveChart(pane.index);
+      openEditIndicatorSheet(id);
+    });
+    chip.querySelector('[data-act="remove"]').addEventListener('click', (e) => {
+      e.stopPropagation();
+      setActiveChart(pane.index);
+      removeIndicator(id);
+    });
   });
 }
 
-function updateCrosshairHud({ candle, precision, overlayValues }) {
-  if (!candle) return;
-  dom.ohlcO.textContent = formatPrice(candle.open, precision);
-  dom.ohlcH.textContent = formatPrice(candle.high, precision);
-  dom.ohlcL.textContent = formatPrice(candle.low, precision);
-  dom.ohlcC.textContent = formatPrice(candle.close, precision);
-  dom.ohlcV.textContent = formatCompactVolume(candle.volume);
-  const up = candle.close >= candle.open;
-  dom.ohlcBar.classList.toggle('up', up);
-  dom.ohlcBar.classList.toggle('down', !up);
+// ---- Market Data Loading per Pane ----
 
-  lastOverlayValues = overlayValues || {};
-  renderOverlayLegend();
-}
+async function loadPaneMarket(pane, { silent = false } = {}) {
+  const cfg = appState.charts[pane.index];
+  if (!cfg) return;
+  const seq = ++pane.loadSeq;
 
-// ---- Indicator Mutations ----
+  pane.replayPicking = false;
+  pane.drawings?.setReplayPickMode(false);
 
-function applyIndicatorsChange(nextList) {
-  persistState({ indicators: nextList });
-  chartEngine.setIndicators(nextList);
-  renderToolbarStates();
-  renderOverlayLegend();
-}
-
-function addIndicator(type) {
-  const meta = INDICATOR_CATALOG[type];
-  if (!meta) return;
-  // Pick a distinct color from palette when stacking multiple indicators
-  const usedColors = new Set(appState.indicators.map((i) => i.color));
-  const color = usedColors.has(meta.defaultColor)
-    ? COLOR_PALETTE.find((c) => !usedColors.has(c)) || meta.defaultColor
-    : meta.defaultColor;
-
-  const next = [
-    ...appState.indicators,
-    {
-      id: `${type}-${Date.now().toString(36)}`,
-      type,
-      visible: true,
-      params: { ...meta.defaultParams },
-      color,
-    },
-  ];
-  applyIndicatorsChange(next);
-}
-
-function toggleIndicator(id) {
-  const next = appState.indicators.map((ind) =>
-    ind.id === id ? { ...ind, visible: ind.visible === false ? true : false } : ind
-  );
-  applyIndicatorsChange(next);
-}
-
-function removeIndicator(id) {
-  const next = appState.indicators.filter((ind) => ind.id !== id);
-  applyIndicatorsChange(next);
-}
-
-function updateIndicator(id, params, color) {
-  const next = appState.indicators.map((ind) =>
-    ind.id === id ? { ...ind, params: { ...ind.params, ...params }, color } : ind
-  );
-  applyIndicatorsChange(next);
-}
-
-// ---- Market Data Loading ----
-
-async function loadActiveMarket({ silent = false } = {}) {
-  const seq = ++appState.loadSeq;
   if (!silent) {
-    dom.chartError.classList.add('hidden');
-    dom.loadingText.textContent = `Loading ${appState.symbol} (${appState.interval})…`;
-    dom.chartLoading.classList.remove('hidden');
+    pane.errorEl.classList.add('hidden');
+    pane.loadingText.textContent = `Loading ${cfg.symbol} (${cfg.interval})…`;
+    pane.loadingEl.classList.remove('hidden');
   }
 
   try {
     const res = await fetch(
-      `/api/candles?symbol=${encodeURIComponent(appState.symbol)}&interval=${encodeURIComponent(appState.interval)}`
+      `/api/candles?symbol=${encodeURIComponent(cfg.symbol)}&interval=${encodeURIComponent(cfg.interval)}`
     );
     if (res.status === 401) {
       showAuthScreen();
@@ -366,54 +657,59 @@ async function loadActiveMarket({ silent = false } = {}) {
     }
     const payload = await res.json();
     if (!res.ok) throw new Error(payload.error || `HTTP ${res.status}`);
-    if (seq !== appState.loadSeq) return;
+    if (seq !== pane.loadSeq || !pane.engine.mainChart) return;
 
-    appState.meta = { ...payload.meta, provider: payload.provider, live: payload.live };
-    dom.headerSymbol.textContent = payload.meta.symbol;
-    dom.headerExchange.textContent = payload.meta.exchange || payload.provider;
-    dom.headerName.textContent = payload.meta.name || payload.meta.symbol;
-    updateHeaderQuote(payload.meta.price, payload.meta.prevClose);
+    pane.meta = { ...payload.meta, provider: payload.provider, live: payload.live };
+    pane.livePrice = payload.meta.price;
+    pane.streamMode = payload.stream ? 'connecting' : 'polling';
 
-    chartEngine.setMarketData({
+    pane.drawings.setItems(appState.drawings[cfg.symbol.toUpperCase()] || []);
+
+    pane.engine.setMarketData({
       symbol: payload.meta.symbol,
-      interval: appState.interval,
+      interval: cfg.interval,
       candles: payload.candles,
       stream: payload.stream,
     });
 
-    dom.chartLoading.classList.add('hidden');
-    dom.chartError.classList.add('hidden');
-    updateStreamBadge(payload.stream ? 'connecting' : 'polling');
-    renderSidebarMarketList();
+    pane.loadingEl.classList.add('hidden');
+    pane.errorEl.classList.add('hidden');
+    updatePaneMiniHeader(pane);
 
-    // Schedule lightweight background refresh for non-WebSocket markets (stocks/forex/commodities/indices)
-    clearInterval(activeCandlePollTimer);
+    if (pane.index === appState.activeChartIndex) {
+      updateHeaderForActivePane();
+    }
+
+    clearInterval(pane.pollTimer);
     if (!payload.stream) {
-      activeCandlePollTimer = setInterval(() => {
-        if (!document.hidden) refreshNonLiveQuote();
+      pane.pollTimer = setInterval(() => {
+        if (!document.hidden && !pane.engine.replay) refreshPaneQuote(pane);
       }, 15_000);
     }
   } catch (err) {
-    if (seq !== appState.loadSeq) return;
-    dom.chartLoading.classList.add('hidden');
-    dom.errorText.textContent = err?.message || 'Failed to load market data.';
-    dom.chartError.classList.remove('hidden');
+    if (seq !== pane.loadSeq) return;
+    pane.loadingEl.classList.add('hidden');
+    pane.errorText.textContent = err?.message || 'Failed to load market data.';
+    pane.errorEl.classList.remove('hidden');
   }
 }
 
-async function refreshNonLiveQuote() {
+async function refreshPaneQuote(pane) {
+  const cfg = appState.charts[pane.index];
+  if (!cfg) return;
   try {
-    const res = await fetch(`/api/quotes?symbols=${encodeURIComponent(appState.symbol)}`);
+    const res = await fetch(`/api/quotes?symbols=${encodeURIComponent(cfg.symbol)}`);
     if (!res.ok) return;
     const { quotes } = await res.json();
     const q = quotes?.[0];
     if (!q) return;
     appState.quotes.set(q.symbol.toUpperCase(), q);
-    if (appState.meta) {
-      updateHeaderQuote(q.price, q.price - q.change);
-    }
+    pane.livePrice = q.price;
+    if (pane.meta) pane.meta.prevClose = q.price - q.change;
+    updatePaneMiniHeader(pane);
+    if (pane.index === appState.activeChartIndex) updateHeaderForActivePane();
   } catch {
-    // ignore transient poll failures
+    // ignore transient failures
   }
 }
 
@@ -421,20 +717,346 @@ function selectSymbol(symbol) {
   const sym = String(symbol || '').trim().toUpperCase();
   if (!sym) return;
   closeSheet();
-  if (sym === appState.symbol) return;
-  persistState({ symbol: sym });
-  loadActiveMarket();
+
+  const targets = appState.layoutSync.symbol ? mountedPanes : [getActivePane()].filter(Boolean);
+  let changed = false;
+  for (const p of targets) {
+    if (appState.charts[p.index].symbol !== sym) {
+      appState.charts[p.index].symbol = sym;
+      changed = true;
+    }
+  }
+  if (!changed) return;
+  persistState({ charts: appState.charts });
+  for (const p of targets) loadPaneMarket(p);
+  updateHeaderForActivePane();
 }
 
-function toggleFavorite(symbol) {
-  const sym = String(symbol || '').trim().toUpperCase();
-  const exists = appState.favorites.includes(sym);
-  const next = exists ? appState.favorites.filter((s) => s !== sym) : [sym, ...appState.favorites];
-  persistState({ favorites: next });
-  renderSidebarMarketList();
-  if (appState.activeSheet === 'markets') {
-    refreshActiveMarketsSheet();
+function selectInterval(iv) {
+  const targets = appState.layoutSync.interval ? mountedPanes : [getActivePane()].filter(Boolean);
+  let changed = false;
+  for (const p of targets) {
+    if (appState.charts[p.index].interval !== iv) {
+      appState.charts[p.index].interval = iv;
+      changed = true;
+    }
   }
+  if (!changed) return;
+  persistState({ charts: appState.charts });
+  renderIntervalButtons();
+  for (const p of targets) loadPaneMarket(p);
+}
+
+// ---- Toolbar, Drawing Rail & Replay Bar Rendering ----
+
+function renderIntervalButtons() {
+  const cfg = getActiveConfig();
+  const makeHtml = () =>
+    INTERVALS.map(
+      (iv) =>
+        `<button class="tf-btn ${cfg.interval === iv.id ? 'active' : ''}" data-iv="${iv.id}" type="button">${iv.label}</button>`
+    ).join('');
+
+  dom.desktopIntervals.innerHTML = makeHtml();
+  dom.mobileIntervals.innerHTML = makeHtml();
+
+  for (const container of [dom.desktopIntervals, dom.mobileIntervals]) {
+    container.querySelectorAll('.tf-btn').forEach((btn) => {
+      btn.addEventListener('click', () => selectInterval(btn.dataset.iv));
+    });
+  }
+}
+
+function renderToolbarStates() {
+  const cfg = getActiveConfig();
+  const pane = getActivePane();
+  const styleObj = CHART_STYLES.find((s) => s.id === cfg.chartType) || CHART_STYLES[0];
+  dom.desktopStyleLabel.textContent = styleObj.name;
+
+  const activeCount = (cfg.indicators || []).filter((i) => i.visible !== false).length;
+  dom.desktopIndCount.textContent = String(activeCount);
+  dom.mobileIndCount.textContent = String(activeCount);
+
+  dom.btnScaleLog.classList.toggle('active', cfg.priceScaleMode === 'log');
+  dom.btnScalePct.classList.toggle('active', cfg.priceScaleMode === 'percentage');
+  dom.mobileLogBtn.classList.toggle('active', cfg.priceScaleMode === 'log');
+
+  const layoutObj = LAYOUTS.find((l) => l.id === appState.layout) || LAYOUTS[0];
+  dom.desktopLayoutLabel.textContent = layoutObj.label;
+
+  const isReplay = Boolean(pane?.engine?.replay || pane?.replayPicking);
+  dom.desktopReplayBtn.classList.toggle('active', isReplay);
+  dom.mobileDrawBtn.classList.toggle('active', appState.mobileDrawOpen || (pane?.drawings?.tool && pane.drawings.tool !== 'cursor'));
+}
+
+function renderDrawControls() {
+  const pane = getActivePane();
+  const activeTool = pane?.drawings?.tool || 'cursor';
+  const sym = getActiveConfig().symbol.toUpperCase();
+  const hasDrawings = (appState.drawings[sym] || []).length > 0;
+
+  // Desktop left vertical rail
+  dom.drawRail.innerHTML =
+    DRAWING_TOOLS.map(
+      (t) => `
+      <button class="rail-btn ${activeTool === t.id ? 'active' : ''}" data-tool="${t.id}" type="button"
+        title="${escapeHtml(t.label)}${t.key ? ` (${t.key})` : ''}" aria-label="${escapeHtml(t.label)}">
+        ${TOOL_SVGS[t.id] || ''}
+      </button>
+    `
+    ).join('') +
+    `<span class="rail-sep"></span>
+     <button class="rail-btn ${appState.magnet ? 'active' : ''}" data-act="magnet" type="button" title="Magnet snap to OHLC" aria-label="Magnet snap">${TOOL_SVGS.magnet}</button>
+     <button class="rail-btn danger" data-act="clear" type="button" title="Clear drawings on ${escapeHtml(sym)}" aria-label="Clear drawings" ${hasDrawings ? '' : 'style="opacity:0.4"'}>${TOOL_SVGS.trash}</button>`;
+
+  // Mobile horizontal inline draw strip
+  dom.mobileDrawStrip.innerHTML =
+    DRAWING_TOOLS.map(
+      (t) => `
+      <button class="mobile-draw-chip ${activeTool === t.id ? 'active' : ''}" data-tool="${t.id}" type="button">
+        ${TOOL_SVGS[t.id] || ''}
+        <span>${escapeHtml(t.id === 'ray' ? 'Ray' : t.id === 'hline' ? 'Level' : t.id === 'hray' ? 'H-Ray' : t.id === 'vline' ? 'V-Line' : t.id === 'rect' ? 'Zone' : t.id === 'fib' ? 'Fib' : t.label.split(' ')[0])}</span>
+      </button>
+    `
+    ).join('') +
+    `<button class="mobile-draw-chip ${appState.magnet ? 'active' : ''}" data-act="magnet" type="button">${TOOL_SVGS.magnet}<span>Snap</span></button>
+     ${hasDrawings ? `<button class="mobile-draw-chip danger" data-act="clear" type="button">${TOOL_SVGS.trash}<span>Clear</span></button>` : ''}`;
+
+  const wire = (container) => {
+    container.querySelectorAll('[data-tool]').forEach((btn) => {
+      btn.addEventListener('click', () => activateDrawingTool(btn.dataset.tool));
+    });
+    container.querySelector('[data-act="magnet"]')?.addEventListener('click', toggleMagnet);
+    container.querySelector('[data-act="clear"]')?.addEventListener('click', clearActiveDrawings);
+  };
+  wire(dom.drawRail);
+  wire(dom.mobileDrawStrip);
+}
+
+function activateDrawingTool(toolId) {
+  const pane = getActivePane();
+  if (!pane) return;
+  if (pane.replayPicking) {
+    pane.replayPicking = false;
+    pane.drawings.setReplayPickMode(false);
+    renderReplayBar();
+  }
+  const next = pane.drawings.tool === toolId && toolId !== 'cursor' ? 'cursor' : toolId;
+  pane.drawings.setTool(next);
+  renderDrawControls();
+  renderFloatingDrawBar();
+  renderToolbarStates();
+}
+
+function toggleMagnet() {
+  const next = !appState.magnet;
+  persistState({ magnet: next });
+  for (const p of mountedPanes) p.drawings.setMagnet(next);
+  renderDrawControls();
+  renderFloatingDrawBar();
+}
+
+function clearActiveDrawings() {
+  const pane = getActivePane();
+  if (!pane) return;
+  pane.drawings.clearAll();
+  renderDrawControls();
+  renderFloatingDrawBar();
+}
+
+function renderFloatingDrawBar() {
+  const pane = getActivePane();
+  if (!pane) {
+    dom.floatingDrawBar.classList.add('hidden');
+    return;
+  }
+
+  const tool = pane.drawings.tool;
+  const selected = pane.drawings.getSelected();
+
+  if (tool !== 'cursor') {
+    dom.floatingDrawBar.classList.remove('hidden');
+    dom.floatingDrawBar.innerHTML = `
+      <span class="draw-bar-label">${escapeHtml(pane.drawings.getStatusHint())}</span>
+      <button id="fdb-magnet" class="mini-pill-btn ${appState.magnet ? 'active' : ''}" type="button">Magnet ${appState.magnet ? 'On' : 'Off'}</button>
+      <button id="fdb-done" class="mini-pill-btn" type="button">Done</button>
+    `;
+    document.getElementById('fdb-magnet').addEventListener('click', toggleMagnet);
+    document.getElementById('fdb-done').addEventListener('click', () => activateDrawingTool('cursor'));
+    return;
+  }
+
+  if (selected) {
+    const toolMeta = DRAWING_TOOLS.find((t) => t.id === selected.type);
+    dom.floatingDrawBar.classList.remove('hidden');
+    dom.floatingDrawBar.innerHTML = `
+      <span class="draw-bar-label">${escapeHtml(toolMeta?.label || 'Drawing')}</span>
+      ${DRAWING_COLORS.map(
+        (c) => `<button class="mini-swatch ${selected.color === c ? 'active' : ''}" data-dcolor="${c}" style="background:${c}" type="button" aria-label="Color ${c}"></button>`
+      ).join('')}
+      ${[1, 2, 3]
+        .map(
+          (w) => `<button class="mini-pill-btn ${(selected.width || 2) === w ? 'active' : ''}" data-dwidth="${w}" type="button">${w}px</button>`
+        )
+        .join('')}
+      <button id="fdb-clone" class="mini-pill-btn" type="button">Clone</button>
+      <button id="fdb-del" class="mini-pill-btn danger" type="button">Delete</button>
+    `;
+    dom.floatingDrawBar.querySelectorAll('[data-dcolor]').forEach((btn) => {
+      btn.addEventListener('click', () => pane.drawings.updateSelected({ color: btn.dataset.dcolor }));
+    });
+    dom.floatingDrawBar.querySelectorAll('[data-dwidth]').forEach((btn) => {
+      btn.addEventListener('click', () => pane.drawings.updateSelected({ width: Number(btn.dataset.dwidth) }));
+    });
+    document.getElementById('fdb-clone').addEventListener('click', () => pane.drawings.cloneSelected());
+    document.getElementById('fdb-del').addEventListener('click', () => {
+      pane.drawings.deleteSelected();
+      renderDrawControls();
+    });
+    return;
+  }
+
+  dom.floatingDrawBar.classList.add('hidden');
+}
+
+// ---- Bar Replay Controls ----
+
+function toggleReplayMode() {
+  const pane = getActivePane();
+  if (!pane) return;
+
+  if (pane.engine.replay) {
+    pane.engine.exitReplay();
+    renderReplayBar();
+    renderToolbarStates();
+    return;
+  }
+
+  if (pane.replayPicking) {
+    pane.replayPicking = false;
+    pane.drawings.setReplayPickMode(false);
+    renderReplayBar();
+    renderToolbarStates();
+    return;
+  }
+
+  pane.replayPicking = true;
+  pane.drawings.setReplayPickMode(true);
+  renderDrawControls();
+  renderFloatingDrawBar();
+  renderReplayBar();
+  renderToolbarStates();
+}
+
+function formatReplayTimestamp(ts) {
+  if (!ts) return '';
+  const d = new Date(ts * 1000);
+  return d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+function renderReplayBar() {
+  const pane = getActivePane();
+  if (!pane) {
+    dom.replayBar.classList.add('hidden');
+    return;
+  }
+
+  if (pane.replayPicking) {
+    dom.replayBar.classList.remove('hidden');
+    dom.replayBar.innerHTML = `
+      <span class="replay-tag">REPLAY</span>
+      <span class="replay-meta">Tap any candle to slice history</span>
+      <button id="rb-quick-50" class="replay-btn play" type="button">50 Bars Back</button>
+      <button id="rb-cancel" class="replay-btn exit" type="button">Cancel</button>
+    `;
+    document.getElementById('rb-quick-50').addEventListener('click', () => {
+      pane.replayPicking = false;
+      pane.drawings.setReplayPickMode(false);
+      const startIdx = Math.max(5, pane.engine.fullCandles.length - 50);
+      pane.engine.startReplayAt(startIdx);
+      renderReplayBar();
+      renderToolbarStates();
+    });
+    document.getElementById('rb-cancel').addEventListener('click', toggleReplayMode);
+    return;
+  }
+
+  const r = pane.engine.getReplayState();
+  if (!r) {
+    dom.replayBar.classList.add('hidden');
+    return;
+  }
+
+  dom.replayBar.classList.remove('hidden');
+  dom.replayBar.innerHTML = `
+    <span class="replay-tag">REPLAY</span>
+    <button id="rb-back" class="replay-btn" type="button" title="Step back (Shift+←)">⏮</button>
+    <button id="rb-play" class="replay-btn play" type="button" title="Play / Pause (Shift+Space)">${r.playing ? '⏸' : '▶'}</button>
+    <button id="rb-next" class="replay-btn" type="button" title="Step forward (Shift+→)">⏭</button>
+    <select id="rb-speed" class="replay-speed-select" aria-label="Replay speed">
+      ${[1, 2, 5, 10, 25].map((s) => `<option value="${s}" ${r.speed === s ? 'selected' : ''}>${s}×</option>`).join('')}
+    </select>
+    <span class="replay-meta mono">${r.index + 1}/${r.total}${r.time ? ` · ${escapeHtml(formatReplayTimestamp(r.time))}` : ''}</span>
+    <button id="rb-exit" class="replay-btn exit" type="button">Exit</button>
+  `;
+
+  document.getElementById('rb-back').addEventListener('click', () => pane.engine.stepReplay(-1));
+  document.getElementById('rb-play').addEventListener('click', () => pane.engine.toggleReplayPlay());
+  document.getElementById('rb-next').addEventListener('click', () => pane.engine.stepReplay(1));
+  document.getElementById('rb-speed').addEventListener('change', (e) => pane.engine.setReplaySpeed(Number(e.target.value)));
+  document.getElementById('rb-exit').addEventListener('click', () => pane.engine.exitReplay());
+}
+
+// ---- Indicator Mutations (Act on Active Chart) ----
+
+function applyIndicatorsChange(nextList) {
+  const pane = getActivePane();
+  if (!pane) return;
+  appState.charts[pane.index].indicators = nextList;
+  persistState({ charts: appState.charts });
+  pane.engine.setIndicators(nextList);
+  renderToolbarStates();
+  renderPaneOverlayLegend(pane);
+}
+
+function addIndicator(type) {
+  const meta = INDICATOR_CATALOG[type];
+  const cfg = getActiveConfig();
+  if (!meta || !cfg) return;
+  const usedColors = new Set(cfg.indicators.map((i) => i.color));
+  const color = usedColors.has(meta.defaultColor)
+    ? COLOR_PALETTE.find((c) => !usedColors.has(c)) || meta.defaultColor
+    : meta.defaultColor;
+
+  applyIndicatorsChange([
+    ...cfg.indicators,
+    {
+      id: `${type}-${Date.now().toString(36)}`,
+      type,
+      visible: true,
+      params: { ...meta.defaultParams },
+      color,
+    },
+  ]);
+}
+
+function toggleIndicator(id) {
+  const cfg = getActiveConfig();
+  applyIndicatorsChange(
+    cfg.indicators.map((ind) => (ind.id === id ? { ...ind, visible: ind.visible === false ? true : false } : ind))
+  );
+}
+
+function removeIndicator(id) {
+  const cfg = getActiveConfig();
+  applyIndicatorsChange(cfg.indicators.filter((ind) => ind.id !== id));
+}
+
+function updateIndicator(id, params, color) {
+  const cfg = getActiveConfig();
+  applyIndicatorsChange(
+    cfg.indicators.map((ind) => (ind.id === id ? { ...ind, params: { ...ind.params, ...params }, color } : ind))
+  );
 }
 
 // ---- Watchlist & Quotes ----
@@ -473,9 +1095,7 @@ function getFilteredMarkets(tab, filterText = '') {
     list = appState.markets.filter((m) => m.category === tab);
   }
   if (!q) return list;
-  return list.filter(
-    (m) => m.symbol.toLowerCase().includes(q) || (m.name || '').toLowerCase().includes(q)
-  );
+  return list.filter((m) => m.symbol.toLowerCase().includes(q) || (m.name || '').toLowerCase().includes(q));
 }
 
 async function pollVisibleQuotes(explicitSymbols = null) {
@@ -493,12 +1113,19 @@ async function pollVisibleQuotes(explicitSymbols = null) {
       appState.quotes.set(q.symbol.toUpperCase(), q);
     }
     renderSidebarMarketList();
-    if (appState.activeSheet === 'markets') {
-      updateSheetQuotePrices();
-    }
+    if (appState.activeSheet === 'markets') updateSheetQuotePrices();
   } catch {
     // ignore
   }
+}
+
+function toggleFavorite(symbol) {
+  const sym = String(symbol || '').trim().toUpperCase();
+  const exists = appState.favorites.includes(sym);
+  const next = exists ? appState.favorites.filter((s) => s !== sym) : [sym, ...appState.favorites];
+  persistState({ favorites: next });
+  renderSidebarMarketList();
+  if (appState.activeSheet === 'markets') refreshActiveMarketsSheet();
 }
 
 function renderSidebarTabs() {
@@ -519,9 +1146,10 @@ function renderSidebarTabs() {
 
 function marketRowHtml(item) {
   const sym = item.symbol.toUpperCase();
+  const activeSym = getActiveConfig().symbol.toUpperCase();
   const q = appState.quotes.get(sym);
   const starred = appState.favorites.includes(sym);
-  const active = sym === appState.symbol.toUpperCase();
+  const active = sym === activeSym;
   const priceText = q ? formatPrice(q.price, inferPriceFormat(sym, q.price).precision) : '—';
   const pct = q && Number.isFinite(q.changePct) ? q.changePct : null;
   const pctText = pct == null ? '' : `${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%`;
@@ -586,7 +1214,7 @@ function closeSheet() {
   dom.sheetBody.innerHTML = '';
 }
 
-// 1. Markets & Global Search Sheet
+// 1. Markets Sheet
 let sheetMarketTab = 'favorites';
 let sheetSearchTimer = null;
 
@@ -667,11 +1295,9 @@ async function runGlobalSearch(query) {
     if (!res.ok) throw new Error('Search failed');
     const { results } = await res.json();
     if (!document.getElementById('sheet-market-list')) return;
-    if (!results.length) {
-      listEl.innerHTML = `<p class="helper-text">No results for "${escapeHtml(query)}".</p>`;
-      return;
-    }
-    listEl.innerHTML = results.map(marketRowHtml).join('');
+    listEl.innerHTML = results.length
+      ? results.map(marketRowHtml).join('')
+      : `<p class="helper-text">No results for "${escapeHtml(query)}".</p>`;
     wireMarketRows(listEl);
   } catch {
     listEl.innerHTML = '<p class="helper-text">Unable to reach search right now.</p>';
@@ -680,9 +1306,11 @@ async function runGlobalSearch(query) {
 
 // 2. Indicators Studio Sheet
 function openIndicatorsSheet() {
-  openSheet('Technical Indicators', 'indicators');
+  const cfg = getActiveConfig();
+  openSheet(`Technical Indicators · ${cfg.symbol}`, 'indicators');
 
   const renderContent = (filter = '') => {
+    const current = getActiveConfig();
     const q = filter.trim().toLowerCase();
     const allMeta = Object.values(INDICATOR_CATALOG);
     const overlays = allMeta.filter(
@@ -692,12 +1320,12 @@ function openIndicatorsSheet() {
       (m) => m.category === 'pane' && (!q || m.name.toLowerCase().includes(q) || m.shortName.toLowerCase().includes(q))
     );
 
-    const activeSection = appState.indicators.length
+    const activeSection = current.indicators.length
       ? `
         <div>
-          <p class="section-label">Active on Chart (${appState.indicators.length})</p>
+          <p class="section-label">Active on Chart (${current.indicators.length})</p>
           <div class="active-ind-list">
-            ${appState.indicators
+            ${current.indicators
               .map(
                 (ind) => `
               <div class="ind-row">
@@ -808,14 +1436,14 @@ function openIndicatorsSheet() {
     <div id="ind-sheet-content" style="display:flex; flex-direction:column; gap:14px;"></div>
   `;
 
-  const searchInput = document.getElementById('ind-search-input');
-  searchInput.addEventListener('input', () => renderContent(searchInput.value));
+  document.getElementById('ind-search-input').addEventListener('input', (e) => renderContent(e.target.value));
   renderContent('');
 }
 
 // 3. Edit Single Indicator Sheet
 function openEditIndicatorSheet(id) {
-  const ind = appState.indicators.find((i) => i.id === id);
+  const cfg = getActiveConfig();
+  const ind = cfg.indicators.find((i) => i.id === id);
   if (!ind) return;
   const meta = INDICATOR_CATALOG[ind.type];
   if (!meta) return;
@@ -849,17 +1477,15 @@ function openEditIndicatorSheet(id) {
     `
         : '<p class="helper-text">This indicator has no numeric parameters — customize its line color below.</p>'
     }
-
     <div>
       <p class="section-label">Line Color</p>
-      <div class="color-row" id="ind-color-row">
+      <div class="color-row">
         ${COLOR_PALETTE.map(
           (c) =>
             `<button class="color-swatch-btn ${c === selectedColor ? 'active' : ''}" data-color="${c}" style="background:${c}" type="button" aria-label="Color ${c}"></button>`
         ).join('')}
       </div>
     </div>
-
     <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:6px;">
       <button id="edit-ind-remove" class="danger-btn" type="button">Remove</button>
       <button id="edit-ind-save" class="primary-btn" type="button">Apply Changes</button>
@@ -889,16 +1515,116 @@ function openEditIndicatorSheet(id) {
   });
 }
 
-// 4. Chart Style & Volume Sheet
-function openStyleSheet() {
-  openSheet('Chart Style & Display', 'style');
+// 4. Multi-Chart Layout Sheet (Desktop Layout button)
+function openLayoutSheet() {
+  openSheet('Multi-Chart Layout', 'layout');
   dom.sheetBody.innerHTML = `
+    <div>
+      <p class="section-label">Grid Arrangement</p>
+      <div class="style-grid">
+        ${LAYOUTS.map(
+          (l) => `
+          <button class="option-card ${appState.layout === l.id ? 'active' : ''}" data-layout-pick="${l.id}" type="button">
+            <span class="option-card-title">${escapeHtml(l.name)}</span>
+            <span class="option-card-desc">${escapeHtml(l.desc)}</span>
+          </button>
+        `
+        ).join('')}
+      </div>
+    </div>
+
+    <div>
+      <p class="section-label">Sync Across Charts</p>
+      <div style="display:flex; flex-direction:column; gap:8px;">
+        <div class="setting-row">
+          <div>
+            <div class="option-card-title">Sync Crosshair</div>
+            <div class="option-card-desc">Hovering one chart highlights the matching timestamp on others</div>
+          </div>
+          <button class="${appState.layoutSync.crosshair ? 'primary-btn' : 'secondary-btn'}" data-lsync="crosshair" type="button">${appState.layoutSync.crosshair ? 'On' : 'Off'}</button>
+        </div>
+        <div class="setting-row">
+          <div>
+            <div class="option-card-title">Sync Symbol</div>
+            <div class="option-card-desc">All charts follow the same ticker (ideal for multi-timeframe views)</div>
+          </div>
+          <button class="${appState.layoutSync.symbol ? 'primary-btn' : 'secondary-btn'}" data-lsync="symbol" type="button">${appState.layoutSync.symbol ? 'On' : 'Off'}</button>
+        </div>
+        <div class="setting-row">
+          <div>
+            <div class="option-card-title">Sync Timeframe</div>
+            <div class="option-card-desc">Switching interval changes every visible chart together</div>
+          </div>
+          <button class="${appState.layoutSync.interval ? 'primary-btn' : 'secondary-btn'}" data-lsync="interval" type="button">${appState.layoutSync.interval ? 'On' : 'Off'}</button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  dom.sheetBody.querySelectorAll('[data-layout-pick]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const nextLayout = btn.dataset.layoutPick;
+      if (nextLayout !== appState.layout) {
+        persistState({ layout: nextLayout });
+        mountLayout(nextLayout);
+      }
+      closeSheet();
+    });
+  });
+
+  dom.sheetBody.querySelectorAll('[data-lsync]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const key = btn.dataset.lsync;
+      const nextVal = !appState.layoutSync[key];
+      persistState({ layoutSync: { [key]: nextVal } });
+      openLayoutSheet();
+    });
+  });
+}
+
+// 5. Chart Style & Display Sheet (and Mobile Tools unified sheet)
+function openStyleSheet({ includeMobileTools = false } = {}) {
+  const cfg = getActiveConfig();
+  const pane = getActivePane();
+  const isReplay = Boolean(pane?.engine?.replay || pane?.replayPicking);
+  openSheet(includeMobileTools ? 'Chart Tools, Layout & Style' : 'Chart Style & Display', 'style');
+
+  const mobileExtras = includeMobileTools
+    ? `
+      <div class="setting-row">
+        <div>
+          <div class="option-card-title">Bar Replay Mode</div>
+          <div class="option-card-desc">Rewind candles and step forward bar-by-bar to practice setups</div>
+        </div>
+        <button id="tools-replay-btn" class="${isReplay ? 'danger-btn' : 'primary-btn'}" type="button">
+          ${isReplay ? 'Exit Replay' : 'Start Replay'}
+        </button>
+      </div>
+
+      <div>
+        <p class="section-label">Multi-Chart Layout</p>
+        <div class="style-grid">
+          ${LAYOUTS.map(
+            (l) => `
+            <button class="option-card ${appState.layout === l.id ? 'active' : ''}" data-layout-pick="${l.id}" type="button">
+              <span class="option-card-title">${escapeHtml(l.name)}</span>
+              <span class="option-card-desc">${escapeHtml(l.desc)}</span>
+            </button>
+          `
+          ).join('')}
+        </div>
+      </div>
+    `
+    : '';
+
+  dom.sheetBody.innerHTML = `
+    ${mobileExtras}
     <div>
       <p class="section-label">Series Type</p>
       <div class="style-grid">
         ${CHART_STYLES.map(
           (s) => `
-          <button class="option-card ${appState.chartType === s.id ? 'active' : ''}" data-style="${s.id}" type="button">
+          <button class="option-card ${cfg.chartType === s.id ? 'active' : ''}" data-style="${s.id}" type="button">
             <span class="option-card-title">${escapeHtml(s.name)}</span>
             <span class="option-card-desc">${escapeHtml(s.desc)}</span>
           </button>
@@ -912,23 +1638,23 @@ function openStyleSheet() {
         <div class="option-card-title">Volume Histogram</div>
         <div class="option-card-desc">Show trading volume bars along the bottom</div>
       </div>
-      <button id="toggle-volume-btn" class="${appState.showVolume ? 'primary-btn' : 'secondary-btn'}" type="button">
-        ${appState.showVolume ? 'On' : 'Off'}
+      <button id="toggle-volume-btn" class="${cfg.showVolume ? 'primary-btn' : 'secondary-btn'}" type="button">
+        ${cfg.showVolume ? 'On' : 'Off'}
       </button>
     </div>
 
     <div>
       <p class="section-label">Price Scale</p>
       <div class="preset-grid">
-        <button class="option-card ${appState.priceScaleMode === 'normal' ? 'active' : ''}" data-scale="normal" type="button">
+        <button class="option-card ${cfg.priceScaleMode === 'normal' ? 'active' : ''}" data-scale="normal" type="button">
           <span class="option-card-title">Linear</span>
           <span class="option-card-desc">Standard price axis</span>
         </button>
-        <button class="option-card ${appState.priceScaleMode === 'log' ? 'active' : ''}" data-scale="log" type="button">
+        <button class="option-card ${cfg.priceScaleMode === 'log' ? 'active' : ''}" data-scale="log" type="button">
           <span class="option-card-title">Logarithmic</span>
           <span class="option-card-desc">Equal % spacing</span>
         </button>
-        <button class="option-card ${appState.priceScaleMode === 'percentage' ? 'active' : ''}" data-scale="percentage" type="button">
+        <button class="option-card ${cfg.priceScaleMode === 'percentage' ? 'active' : ''}" data-scale="percentage" type="button">
           <span class="option-card-title">Percentage</span>
           <span class="option-card-desc">Relative % change</span>
         </button>
@@ -936,35 +1662,54 @@ function openStyleSheet() {
     </div>
   `;
 
+  document.getElementById('tools-replay-btn')?.addEventListener('click', () => {
+    closeSheet();
+    toggleReplayMode();
+  });
+
+  dom.sheetBody.querySelectorAll('[data-layout-pick]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const nextLayout = btn.dataset.layoutPick;
+      if (nextLayout !== appState.layout) {
+        persistState({ layout: nextLayout });
+        mountLayout(nextLayout);
+      }
+      closeSheet();
+    });
+  });
+
   dom.sheetBody.querySelectorAll('[data-style]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const style = btn.dataset.style;
-      persistState({ chartType: style });
-      chartEngine.setChartType(style);
+      appState.charts[pane.index].chartType = style;
+      persistState({ charts: appState.charts });
+      pane.engine.setChartType(style);
       renderToolbarStates();
-      openStyleSheet();
+      openStyleSheet({ includeMobileTools });
     });
   });
 
   document.getElementById('toggle-volume-btn').addEventListener('click', () => {
-    const next = !appState.showVolume;
-    persistState({ showVolume: next });
-    chartEngine.setShowVolume(next);
-    openStyleSheet();
+    const next = !appState.charts[pane.index].showVolume;
+    appState.charts[pane.index].showVolume = next;
+    persistState({ charts: appState.charts });
+    pane.engine.setShowVolume(next);
+    openStyleSheet({ includeMobileTools });
   });
 
   dom.sheetBody.querySelectorAll('[data-scale]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const mode = btn.dataset.scale;
-      persistState({ priceScaleMode: mode });
-      chartEngine.setPriceScaleMode(mode);
+      appState.charts[pane.index].priceScaleMode = mode;
+      persistState({ charts: appState.charts });
+      pane.engine.setPriceScaleMode(mode);
       renderToolbarStates();
-      openStyleSheet();
+      openStyleSheet({ includeMobileTools });
     });
   });
 }
 
-// 5. Settings, Themes & Multi-Device Cloud Sync Sheet
+// 6. Settings, Themes & Multi-Device Cloud Sync Sheet
 function openSettingsSheet() {
   openSheet('Themes & Cloud Sync', 'settings');
   const shareUrl = `${window.location.origin}/?workspace=${encodeURIComponent(syncClient.workspaceId)}`;
@@ -993,7 +1738,7 @@ function openSettingsSheet() {
       <p class="section-label">Phone ↔ Desktop Cloud Sync</p>
       <div class="sync-box">
         <p class="helper-text">
-          All devices using the same <strong>Workspace Key</strong> automatically sync active charts, indicators, themes, and watchlists in real time.
+          All devices using the same <strong>Workspace Key</strong> automatically sync multi-chart layouts, drawings per symbol, indicators, themes, and watchlists in real time.
         </p>
         <div class="sync-input-row">
           <input id="workspace-key-input" class="text-input mono" type="text" value="${escapeHtml(syncClient.workspaceId)}" placeholder="default" />
@@ -1015,7 +1760,7 @@ function openSettingsSheet() {
       const nextTheme = btn.dataset.themeId;
       applyDocumentTheme(nextTheme);
       persistState({ theme: nextTheme });
-      chartEngine.setTheme(nextTheme);
+      for (const p of mountedPanes) p.engine.setTheme(nextTheme);
       openSettingsSheet();
     });
   });
@@ -1054,35 +1799,36 @@ function openSettingsSheet() {
 
 function applyRemoteWorkspaceState(remote) {
   if (!remote || typeof remote !== 'object') return;
-  const symbolChanged = remote.symbol && remote.symbol !== appState.symbol;
-  const intervalChanged = remote.interval && remote.interval !== appState.interval;
-
-  Object.assign(appState, {
-    symbol: remote.symbol || appState.symbol,
-    interval: remote.interval || appState.interval,
-    chartType: remote.chartType || appState.chartType,
-    theme: remote.theme || appState.theme,
-    showVolume: remote.showVolume !== undefined ? remote.showVolume : appState.showVolume,
-    priceScaleMode: remote.priceScaleMode || appState.priceScaleMode,
-    indicators: Array.isArray(remote.indicators) ? remote.indicators : appState.indicators,
-    favorites: Array.isArray(remote.favorites) ? remote.favorites : appState.favorites,
-  });
+  const prevLayout = appState.layout;
+  const prevCharts = structuredClone(appState.charts);
+  normalizeIncomingState(remote);
 
   applyDocumentTheme(appState.theme);
-  chartEngine.setTheme(appState.theme);
-  chartEngine.setChartType(appState.chartType);
-  chartEngine.setShowVolume(appState.showVolume);
-  chartEngine.setPriceScaleMode(appState.priceScaleMode);
-  chartEngine.setIndicators(appState.indicators);
 
-  renderIntervalButtons();
-  renderToolbarStates();
-  renderOverlayLegend();
-  renderSidebarMarketList();
-
-  if (symbolChanged || intervalChanged) {
-    loadActiveMarket();
+  if (appState.layout !== prevLayout) {
+    mountLayout(appState.layout);
+    return;
   }
+
+  for (const pane of mountedPanes) {
+    const prev = prevCharts[pane.index];
+    const next = appState.charts[pane.index];
+    pane.engine.setTheme(appState.theme);
+    pane.engine.setChartType(next.chartType);
+    pane.engine.setShowVolume(next.showVolume);
+    pane.engine.setPriceScaleMode(next.priceScaleMode);
+    pane.engine.setIndicators(next.indicators);
+    pane.drawings.setMagnet(appState.magnet);
+    pane.drawings.setItems(appState.drawings[next.symbol.toUpperCase()] || []);
+
+    if (prev.symbol !== next.symbol || prev.interval !== next.interval) {
+      loadPaneMarket(pane);
+    } else {
+      renderPaneOverlayLegend(pane);
+    }
+  }
+
+  updateHeaderForActivePane();
 }
 
 // ---- Optional Passcode Auth ----
@@ -1120,8 +1866,10 @@ dom.authForm.addEventListener('submit', async (evt) => {
 
 function wireEvents() {
   dom.symbolTrigger.addEventListener('click', () => openMarketsSheet(true));
-  dom.desktopStyleBtn.addEventListener('click', openStyleSheet);
+  dom.desktopStyleBtn.addEventListener('click', () => openStyleSheet({ includeMobileTools: false }));
   dom.desktopIndBtn.addEventListener('click', openIndicatorsSheet);
+  dom.desktopReplayBtn.addEventListener('click', toggleReplayMode);
+  dom.desktopLayoutBtn.addEventListener('click', openLayoutSheet);
   dom.syncBtn.addEventListener('click', openSettingsSheet);
 
   dom.themeQuickBtn.addEventListener('click', () => {
@@ -1129,13 +1877,13 @@ function wireEvents() {
     const nextTheme = order[(order.indexOf(appState.theme) + 1) % order.length];
     applyDocumentTheme(nextTheme);
     persistState({ theme: nextTheme });
-    chartEngine.setTheme(nextTheme);
+    for (const p of mountedPanes) p.engine.setTheme(nextTheme);
   });
 
   dom.sidebarToggleBtn.addEventListener('click', () => {
     const collapsed = dom.marketsSidebar.classList.toggle('collapsed');
     dom.sidebarToggleBtn.classList.toggle('active', !collapsed);
-    requestAnimationFrame(() => chartEngine.handleResize());
+    requestAnimationFrame(() => mountedPanes.forEach((p) => p.engine.handleResize()));
   });
 
   dom.sidebarSearch.addEventListener('input', () => {
@@ -1144,22 +1892,33 @@ function wireEvents() {
   });
 
   const toggleScale = (target) => {
-    const next = appState.priceScaleMode === target ? 'normal' : target;
-    persistState({ priceScaleMode: next });
-    chartEngine.setPriceScaleMode(next);
+    const pane = getActivePane();
+    if (!pane) return;
+    const cfg = appState.charts[pane.index];
+    const next = cfg.priceScaleMode === target ? 'normal' : target;
+    cfg.priceScaleMode = next;
+    persistState({ charts: appState.charts });
+    pane.engine.setPriceScaleMode(next);
     renderToolbarStates();
   };
 
   dom.btnScaleLog.addEventListener('click', () => toggleScale('log'));
   dom.btnScalePct.addEventListener('click', () => toggleScale('percentage'));
-  dom.btnScaleAuto.addEventListener('click', () => chartEngine.fitContent());
+  dom.btnScaleAuto.addEventListener('click', () => getActivePane()?.engine.fitContent());
   dom.mobileLogBtn.addEventListener('click', () => toggleScale('log'));
-  dom.mobileAutoBtn.addEventListener('click', () => chartEngine.fitContent());
+  dom.mobileAutoBtn.addEventListener('click', () => getActivePane()?.engine.fitContent());
 
   // Mobile dock buttons
   dom.mobileMarketsBtn.addEventListener('click', () => openMarketsSheet(false));
+  dom.mobileDrawBtn.addEventListener('click', () => {
+    appState.mobileDrawOpen = !appState.mobileDrawOpen;
+    dom.mobileDrawStrip.classList.toggle('hidden', !appState.mobileDrawOpen);
+    renderDrawControls();
+    renderToolbarStates();
+    requestAnimationFrame(() => mountedPanes.forEach((p) => p.engine.handleResize()));
+  });
   dom.mobileIndicatorsBtn.addEventListener('click', openIndicatorsSheet);
-  dom.mobileStyleBtn.addEventListener('click', openStyleSheet);
+  dom.mobileToolsBtn.addEventListener('click', () => openStyleSheet({ includeMobileTools: true }));
   dom.mobileSettingsBtn.addEventListener('click', openSettingsSheet);
 
   // Sheet dismiss
@@ -1168,16 +1927,77 @@ function wireEvents() {
     if (evt.target === dom.sheetBackdrop) closeSheet();
   });
 
-  dom.retryBtn.addEventListener('click', () => loadActiveMarket());
-
   // Keyboard shortcuts (desktop)
   window.addEventListener('keydown', (evt) => {
-    if (evt.key === 'Escape' && appState.activeSheet) {
-      closeSheet();
+    if (evt.key === 'Escape') {
+      if (appState.activeSheet) {
+        closeSheet();
+        return;
+      }
+      const pane = getActivePane();
+      if (pane?.replayPicking) {
+        toggleReplayMode();
+        return;
+      }
+      if (pane?.drawings?.tool && pane.drawings.tool !== 'cursor') {
+        activateDrawingTool('cursor');
+        return;
+      }
+      if (pane?.drawings?.selectedId) {
+        pane.drawings.select(null);
+      }
       return;
     }
+
     const tag = document.activeElement?.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+    const pane = getActivePane();
+
+    // Delete selected drawing
+    if ((evt.key === 'Delete' || evt.key === 'Backspace') && pane?.drawings?.selectedId) {
+      evt.preventDefault();
+      pane.drawings.deleteSelected();
+      renderDrawControls();
+      return;
+    }
+
+    // Replay shortcuts
+    if (evt.shiftKey && evt.code === 'Space' && pane?.engine?.replay) {
+      evt.preventDefault();
+      pane.engine.toggleReplayPlay();
+      return;
+    }
+    if (evt.shiftKey && evt.key === 'ArrowRight' && pane?.engine?.replay) {
+      evt.preventDefault();
+      pane.engine.stepReplay(1);
+      return;
+    }
+    if (evt.shiftKey && evt.key === 'ArrowLeft' && pane?.engine?.replay) {
+      evt.preventDefault();
+      pane.engine.stepReplay(-1);
+      return;
+    }
+
+    // Alt shortcuts (Drawing tools, Replay, Active chart 1-4)
+    if (evt.altKey) {
+      const k = evt.key.toLowerCase();
+      if (k === 't') { evt.preventDefault(); activateDrawingTool('trend'); return; }
+      if (k === 'h') { evt.preventDefault(); activateDrawingTool('hline'); return; }
+      if (k === 'j') { evt.preventDefault(); activateDrawingTool('hray'); return; }
+      if (k === 'v') { evt.preventDefault(); activateDrawingTool('vline'); return; }
+      if (k === 'f') { evt.preventDefault(); activateDrawingTool('fib'); return; }
+      if (k === 'r' && evt.shiftKey) { evt.preventDefault(); activateDrawingTool('rect'); return; }
+      if (k === 'r' && !evt.shiftKey) { evt.preventDefault(); toggleReplayMode(); return; }
+      if (['1', '2', '3', '4'].includes(evt.key)) {
+        const idx = Number(evt.key) - 1;
+        if (idx < mountedPanes.length) {
+          evt.preventDefault();
+          setActiveChart(idx, { syncSave: true });
+        }
+        return;
+      }
+    }
 
     if (evt.key === '/') {
       evt.preventDefault();
@@ -1191,7 +2011,6 @@ function wireEvents() {
     }
   });
 
-  // PWA install prompt capture
   window.addEventListener('beforeinstallprompt', (evt) => {
     evt.preventDefault();
     appState.deferredInstallPrompt = evt;
@@ -1206,49 +2025,15 @@ async function startWorkspace() {
     onStatus: (status) => updateSyncBadge(status),
   });
 
-  // Instant boot from local cache
   const cached = syncClient.getCachedState();
-  if (cached) Object.assign(appState, cached);
+  if (cached) normalizeIncomingState(cached);
 
   applyDocumentTheme(appState.theme);
-  renderIntervalButtons();
-  renderToolbarStates();
 
-  chartEngine = new ChartEngine({
-    mainContainer: dom.mainChart,
-    subpanesContainer: dom.subpanesContainer,
-    onCrosshair: updateCrosshairHud,
-    onLiveTick: (bar) => {
-      if (appState.meta) {
-        updateHeaderQuote(bar.close, appState.meta.prevClose);
-      }
-    },
-    onStreamState: updateStreamBadge,
-    onEditIndicator: openEditIndicatorSheet,
-    onToggleIndicator: toggleIndicator,
-    onRemoveIndicator: removeIndicator,
-  });
-
-  chartEngine.setTheme(appState.theme);
-  chartEngine.setChartType(appState.chartType);
-  chartEngine.setShowVolume(appState.showVolume);
-  chartEngine.setPriceScaleMode(appState.priceScaleMode);
-  chartEngine.setIndicators(appState.indicators);
-
-  // Pull latest cloud workspace state & open live SSE sync stream
   try {
     const remote = await syncClient.loadState();
-    if (remote) {
-      Object.assign(appState, remote);
-      applyDocumentTheme(appState.theme);
-      chartEngine.setTheme(appState.theme);
-      chartEngine.setChartType(appState.chartType);
-      chartEngine.setShowVolume(appState.showVolume);
-      chartEngine.setPriceScaleMode(appState.priceScaleMode);
-      chartEngine.setIndicators(appState.indicators);
-      renderIntervalButtons();
-      renderToolbarStates();
-    }
+    if (remote) normalizeIncomingState(remote);
+    applyDocumentTheme(appState.theme);
     syncClient.connectStream();
   } catch (err) {
     if (err?.status === 401) {
@@ -1257,9 +2042,9 @@ async function startWorkspace() {
     }
   }
 
-  await Promise.all([loadMarketsCatalog(), loadActiveMarket()]);
+  mountLayout(appState.layout);
+  await loadMarketsCatalog();
 
-  // Refresh sidebar watchlist prices periodically
   clearInterval(quotePollTimer);
   quotePollTimer = setInterval(() => {
     if (!document.hidden && !dom.marketsSidebar.classList.contains('collapsed')) {
@@ -1283,7 +2068,7 @@ async function init() {
       return;
     }
   } catch {
-    // Offline fallback — continue with local cache
+    // Offline fallback
   }
 
   await startWorkspace();

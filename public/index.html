@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="PulseCharts" />
-  <meta name="description" content="PulseCharts — Mobile and desktop TradingView-style charting PWA with live crypto streams, US stocks, forex, commodities, world indices, and 16 technical indicators." />
+  <meta name="description" content="PulseCharts — Mobile and desktop TradingView-style charting PWA with live crypto streams, drawing tools, multi-chart layouts, bar replay, and 16 technical indicators." />
   <title>PulseCharts — Global Markets &amp; Technical Charts</title>
 
   <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
@@ -69,6 +69,13 @@
           <span id="desktop-ind-count" class="count-pill">3</span>
         </button>
 
+        <button id="desktop-replay-btn" class="tool-btn" type="button" title="Bar Replay (Alt+R)">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+            <path d="M9 5L4 10l5 5M16 5l-5 5 5 5" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <span>Replay</span>
+        </button>
+
         <span class="toolbar-divider" aria-hidden="true"></span>
 
         <div class="scale-group" role="group" aria-label="Price scale mode">
@@ -80,6 +87,16 @@
 
       <!-- Right Utility Controls -->
       <div class="topbar-right">
+        <button id="desktop-layout-btn" class="icon-pill-btn desktop-only" type="button" title="Multi-Chart Layout">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" width="15" height="15" aria-hidden="true">
+            <rect x="2.5" y="3" width="6.5" height="6" rx="1.2" />
+            <rect x="11" y="3" width="6.5" height="6" rx="1.2" />
+            <rect x="2.5" y="11" width="6.5" height="6" rx="1.2" />
+            <rect x="11" y="11" width="6.5" height="6" rx="1.2" />
+          </svg>
+          <span id="desktop-layout-label">1</span>
+        </button>
+
         <button id="sync-btn" class="icon-pill-btn" type="button" title="Cloud sync &amp; settings">
           <span id="sync-dot" class="sync-dot synced"></span>
           <span id="sync-text" class="desktop-only">Synced</span>
@@ -103,33 +120,19 @@
 
     <!-- Main Workspace -->
     <main class="workspace">
-      <!-- Chart Stage -->
-      <section class="chart-stage" aria-label="Interactive price chart">
-        <!-- Floating OHLCV & Active Overlay Legend -->
-        <div class="chart-hud" aria-live="off">
-          <div id="ohlc-bar" class="ohlc-bar mono">
-            <span class="ohlc-item"><span class="ohlc-k">O</span><span id="ohlc-o">—</span></span>
-            <span class="ohlc-item"><span class="ohlc-k">H</span><span id="ohlc-h">—</span></span>
-            <span class="ohlc-item"><span class="ohlc-k">L</span><span id="ohlc-l">—</span></span>
-            <span class="ohlc-item"><span class="ohlc-k">C</span><span id="ohlc-c">—</span></span>
-            <span class="ohlc-item"><span class="ohlc-k">V</span><span id="ohlc-v">—</span></span>
-          </div>
-          <div id="overlay-legend" class="overlay-legend"></div>
-        </div>
+      <!-- Desktop Left Drawing Rail -->
+      <aside id="draw-rail" class="draw-rail desktop-only" aria-label="Drawing tools"></aside>
 
-        <div id="main-chart" class="main-chart"></div>
-        <div id="subpanes-container" class="subpanes-container"></div>
+      <!-- Multi-Chart Area -->
+      <section class="charts-area" aria-label="Interactive price charts">
+        <!-- Floating Drawing Guidance / Selected Drawing Controls -->
+        <div id="floating-draw-bar" class="floating-draw-bar hidden" role="toolbar" aria-label="Drawing controls"></div>
 
-        <!-- Loading / Error States -->
-        <div id="chart-loading" class="chart-overlay hidden" role="status">
-          <div class="spinner"></div>
-          <span id="loading-text">Loading market data…</span>
-        </div>
+        <!-- Dynamic 1 / 2H / 2V / 2x2 Chart Grid -->
+        <div id="charts-grid" class="charts-grid" data-layout="1"></div>
 
-        <div id="chart-error" class="chart-overlay hidden" role="alert">
-          <p id="error-text" class="error-message">Unable to load chart data.</p>
-          <button id="retry-btn" class="primary-btn" type="button">Retry</button>
-        </div>
+        <!-- Floating Bar Replay Controller -->
+        <div id="replay-bar" class="replay-bar hidden" role="toolbar" aria-label="Bar replay controls"></div>
       </section>
 
       <!-- Desktop Collapsible Watchlist Sidebar -->
@@ -144,6 +147,9 @@
       </aside>
     </main>
 
+    <!-- Mobile Inline Drawing Palette (opens above dock without blocking chart) -->
+    <div id="mobile-draw-strip" class="mobile-draw-strip hidden" role="toolbar" aria-label="Mobile drawing tools"></div>
+
     <!-- Mobile Bottom Bar (< 960px) -->
     <footer class="mobile-dock mobile-only" aria-label="Mobile chart controls">
       <div class="mobile-tf-row">
@@ -156,13 +162,17 @@
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 5h14M3 10h14M3 15h9" stroke-linecap="round"/></svg>
           <span>Markets</span>
         </button>
+        <button id="mobile-draw-btn" class="dock-btn" type="button">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 16l12-12M13.5 3.5l3 3M3.5 16.5l2.5-.6L16.5 5.4a1.4 1.4 0 00-2-2L4 13.9l-.5 2.6z" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span>Draw</span>
+        </button>
         <button id="mobile-indicators-btn" class="dock-btn" type="button">
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2.5 14.5l4-5 3.5 3 4.5-6.5 3 2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          <span>Indicators <strong id="mobile-ind-count" class="inline-count">3</strong></span>
+          <span>Ind <strong id="mobile-ind-count" class="inline-count">3</strong></span>
         </button>
-        <button id="mobile-style-btn" class="dock-btn" type="button">
-          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5 4v12M5 7h2v5H5zM10 3v14M10 6h2v7h-2zM15 5v10M15 8h2v4h-2z"/></svg>
-          <span>Style</span>
+        <button id="mobile-tools-btn" class="dock-btn" type="button">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2.5" y="3" width="6.5" height="6" rx="1.2"/><rect x="11" y="3" width="6.5" height="6" rx="1.2"/><rect x="2.5" y="11" width="15" height="6" rx="1.2"/></svg>
+          <span>Tools</span>
         </button>
         <button id="mobile-settings-btn" class="dock-btn" type="button">
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10" cy="10" r="2.6"/><path d="M10 2.5v2m0 11v2m7.5-7.5h-2m-11 0h-2m12.8-5.3l-1.4 1.4M6.1 13.9l-1.4 1.4m10.6 0l-1.4-1.4M6.1 6.1L4.7 4.7" stroke-linecap="round"/></svg>

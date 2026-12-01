@@ -1,20 +1,61 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
+export const DEFAULT_CHARTS = [
+  {
+    symbol: 'BTC-USD',
+    interval: '1h',
+    chartType: 'candles',
+    showVolume: true,
+    priceScaleMode: 'normal',
+    indicators: [
+      { id: 'ema-20', type: 'ema', visible: true, params: { length: 20 }, color: '#38bdf8' },
+      { id: 'ema-50', type: 'ema', visible: true, params: { length: 50 }, color: '#f59e0b' },
+      { id: 'rsi-14', type: 'rsi', visible: true, params: { length: 14 }, color: '#22c55e' },
+    ],
+  },
+  {
+    symbol: 'NVDA',
+    interval: '1d',
+    chartType: 'candles',
+    showVolume: true,
+    priceScaleMode: 'normal',
+    indicators: [
+      { id: 'ema-20-2', type: 'ema', visible: true, params: { length: 20 }, color: '#38bdf8' },
+    ],
+  },
+  {
+    symbol: 'EURUSD=X',
+    interval: '1h',
+    chartType: 'candles',
+    showVolume: false,
+    priceScaleMode: 'normal',
+    indicators: [
+      { id: 'bb-20-3', type: 'bb', visible: true, params: { length: 20, mult: 2 }, color: '#38bdf8' },
+    ],
+  },
+  {
+    symbol: 'GC=F',
+    interval: '4h',
+    chartType: 'candles',
+    showVolume: true,
+    priceScaleMode: 'normal',
+    indicators: [
+      { id: 'ema-50-4', type: 'ema', visible: true, params: { length: 50 }, color: '#f59e0b' },
+    ],
+  },
+];
+
 export const DEFAULT_STATE = {
-  version: 1,
+  version: 2,
   updatedAt: 0,
-  symbol: 'BTC-USD',
-  interval: '1h',
-  chartType: 'candles',
   theme: 'obsidian',
-  showVolume: true,
-  priceScaleMode: 'normal', // normal | log | percentage
-  indicators: [
-    { id: 'ema-20', type: 'ema', visible: true, params: { length: 20 }, color: '#38bdf8' },
-    { id: 'ema-50', type: 'ema', visible: true, params: { length: 50 }, color: '#f59e0b' },
-    { id: 'rsi-14', type: 'rsi', visible: true, params: { length: 14 }, color: '#22c55e' },
-  ],
+  layout: '1', // '1' | '2h' | '2v' | '2x2'
+  activeChartIndex: 0,
+  layoutSync: { symbol: false, interval: false, crosshair: true },
+  magnet: false,
+  charts: DEFAULT_CHARTS,
+  drawings: {}, // { [symbol]: [{ id, type, points: [{ time, price }], color, width }] }
   favorites: [
     'BTC-USD',
     'ETH-USD',
@@ -32,6 +73,40 @@ export const DEFAULT_STATE = {
 function sanitizeWorkspaceId(raw) {
   const cleaned = String(raw || 'default').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40);
   return cleaned || 'default';
+}
+
+function normalizeState(raw = {}) {
+  const merged = {
+    ...DEFAULT_STATE,
+    ...raw,
+    layoutSync: { ...DEFAULT_STATE.layoutSync, ...(raw.layoutSync || {}) },
+    drawings: raw.drawings && typeof raw.drawings === 'object' && !Array.isArray(raw.drawings) ? raw.drawings : {},
+  };
+
+  // Migrate v1 single-chart state cleanly into charts[0]
+  if (!Array.isArray(raw.charts) || raw.charts.length === 0) {
+    const charts = structuredClone(DEFAULT_CHARTS);
+    if (raw.symbol) charts[0].symbol = raw.symbol;
+    if (raw.interval) charts[0].interval = raw.interval;
+    if (raw.chartType) charts[0].chartType = raw.chartType;
+    if (raw.showVolume !== undefined) charts[0].showVolume = raw.showVolume;
+    if (raw.priceScaleMode) charts[0].priceScaleMode = raw.priceScaleMode;
+    if (Array.isArray(raw.indicators)) charts[0].indicators = raw.indicators;
+    merged.charts = charts;
+  } else {
+    merged.charts = DEFAULT_CHARTS.map((def, idx) => ({
+      ...structuredClone(def),
+      ...(raw.charts[idx] || {}),
+      indicators: Array.isArray(raw.charts[idx]?.indicators)
+        ? raw.charts[idx].indicators
+        : structuredClone(def.indicators),
+    }));
+  }
+
+  if (!Array.isArray(merged.favorites)) merged.favorites = [...DEFAULT_STATE.favorites];
+  if (!['1', '2h', '2v', '2x2'].includes(merged.layout)) merged.layout = '1';
+  merged.activeChartIndex = Math.max(0, Math.min(3, Number(merged.activeChartIndex) || 0));
+  return merged;
 }
 
 export class WorkspaceStore {
@@ -58,11 +133,11 @@ export class WorkspaceStore {
     try {
       const raw = await fs.readFile(file, 'utf8');
       const parsed = JSON.parse(raw);
-      const merged = { ...DEFAULT_STATE, ...parsed };
+      const merged = normalizeState(parsed);
       this.memory.set(id, merged);
       return merged;
     } catch {
-      const fresh = { ...DEFAULT_STATE, updatedAt: Date.now() };
+      const fresh = normalizeState({ updatedAt: Date.now() });
       this.memory.set(id, fresh);
       return fresh;
     }
@@ -72,16 +147,20 @@ export class WorkspaceStore {
     const id = sanitizeWorkspaceId(rawWorkspaceId);
     const current = await this.getState(id);
 
-    const next = {
+    const next = normalizeState({
       ...current,
       ...patch,
+      drawings:
+        patch.drawings && typeof patch.drawings === 'object'
+          ? { ...current.drawings, ...patch.drawings }
+          : current.drawings,
+      layoutSync:
+        patch.layoutSync && typeof patch.layoutSync === 'object'
+          ? { ...current.layoutSync, ...patch.layoutSync }
+          : current.layoutSync,
       version: (current.version || 0) + 1,
       updatedAt: Date.now(),
-    };
-
-    // Guard arrays and scalar shapes
-    if (!Array.isArray(next.indicators)) next.indicators = current.indicators;
-    if (!Array.isArray(next.favorites)) next.favorites = current.favorites;
+    });
 
     this.memory.set(id, next);
 

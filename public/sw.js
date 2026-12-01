@@ -1,10 +1,11 @@
-const CACHE_NAME = 'pulsecharts-shell-v1';
+const CACHE_NAME = 'pulsecharts-shell-v2';
 const SHELL_ASSETS = [
   '/',
   '/index.html',
   '/css/styles.css',
   '/js/app.js',
   '/js/chartEngine.js',
+  '/js/drawings.js',
   '/js/indicators.js',
   '/js/themes.js',
   '/js/sync.js',
