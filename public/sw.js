@@ -1,9 +1,12 @@
-const CACHE_NAME = 'pulsecharts-shell-v2';
+const CACHE_NAME = 'pulsecharts-shell-v3';
 const SHELL_ASSETS = [
   '/',
   '/index.html',
   '/css/styles.css',
   '/js/app.js',
+  '/js/alerts.js',
+  '/js/trading.js',
+  '/js/panels.js',
   '/js/chartEngine.js',
   '/js/drawings.js',
   '/js/indicators.js',
@@ -31,11 +34,8 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== 'GET') return;
-
-  // Never cache API or live SSE endpoints
   if (url.pathname.startsWith('/api/')) return;
 
-  // Network-first for HTML/JS/CSS so updates arrive promptly, fallback to cache when offline
   event.respondWith(
     fetch(event.request)
       .then((res) => {

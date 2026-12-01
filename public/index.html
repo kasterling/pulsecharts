@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="PulseCharts" />
-  <meta name="description" content="PulseCharts — Mobile and desktop TradingView-style charting PWA with live crypto streams, drawing tools, multi-chart layouts, bar replay, and 16 technical indicators." />
+  <meta name="description" content="PulseCharts — Mobile and desktop TradingView-style charting PWA with live crypto streams, drawing tools, multi-chart layouts, bar replay, price alerts, paper trading, and 16 indicators." />
   <title>PulseCharts — Global Markets &amp; Technical Charts</title>
 
   <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
@@ -97,19 +97,27 @@
           <span id="desktop-layout-label">1</span>
         </button>
 
+        <button id="alerts-top-btn" class="icon-btn badge-host" type="button" title="Price Alerts (Alt+A)" aria-label="Price Alerts">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+            <path d="M10 3a4.5 4.5 0 00-4.5 4.5v2.6c0 .7-.3 1.4-.8 1.9l-.7.8h12l-.7-.8a2.7 2.7 0 01-.8-1.9V7.5A4.5 4.5 0 0010 3z" stroke-linejoin="round"/>
+            <path d="M8.3 15.2a1.8 1.8 0 003.4 0" stroke-linecap="round"/>
+          </svg>
+          <span id="alerts-badge" class="micro-badge hidden">0</span>
+        </button>
+
         <button id="sync-btn" class="icon-pill-btn" type="button" title="Cloud sync &amp; settings">
           <span id="sync-dot" class="sync-dot synced"></span>
           <span id="sync-text" class="desktop-only">Synced</span>
         </button>
 
-        <button id="theme-quick-btn" class="icon-btn" type="button" title="Switch theme" aria-label="Switch theme">
+        <button id="theme-quick-btn" class="icon-btn desktop-only" type="button" title="Switch theme" aria-label="Switch theme">
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
             <circle cx="10" cy="10" r="4" />
             <path d="M10 2v2m0 12v2M2 10h2m12 0h2M4.3 4.3l1.4 1.4m8.6 8.6l1.4 1.4m0-11.4l-1.4 1.4M5.7 14.3l-1.4 1.4" stroke-linecap="round" />
           </svg>
         </button>
 
-        <button id="sidebar-toggle-btn" class="icon-btn desktop-only active" type="button" title="Toggle Markets Panel" aria-label="Toggle Markets Panel">
+        <button id="sidebar-toggle-btn" class="icon-btn desktop-only active" type="button" title="Toggle Side Panel" aria-label="Toggle Side Panel">
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
             <rect x="2.5" y="3.5" width="15" height="13" rx="2" />
             <path d="M12.5 3.5v13" />
@@ -135,15 +143,30 @@
         <div id="replay-bar" class="replay-bar hidden" role="toolbar" aria-label="Bar replay controls"></div>
       </section>
 
-      <!-- Desktop Collapsible Watchlist Sidebar -->
-      <aside id="markets-sidebar" class="markets-sidebar desktop-only" aria-label="Watchlist and Markets">
-        <div class="sidebar-header">
-          <div class="sidebar-tabs" id="sidebar-tabs" role="tablist"></div>
-          <div class="sidebar-search-wrap">
-            <input id="sidebar-search" class="text-input compact" type="search" placeholder="Filter or press / to search…" autocomplete="off" />
-          </div>
+      <!-- Desktop Right Multi-Mode Sidebar (Markets | Alerts | Paper Trade) -->
+      <aside id="markets-sidebar" class="markets-sidebar desktop-only" aria-label="Markets, Alerts, and Paper Trading">
+        <div class="sidebar-mode-bar" role="tablist">
+          <button class="sidebar-mode-btn active" data-side-mode="markets" type="button" role="tab">Markets</button>
+          <button class="sidebar-mode-btn" data-side-mode="alerts" type="button" role="tab">Alerts <span id="side-alerts-count" class="side-count hidden">0</span></button>
+          <button class="sidebar-mode-btn" data-side-mode="trade" type="button" role="tab">Trade <span id="side-pos-count" class="side-count hidden">0</span></button>
         </div>
-        <div id="sidebar-market-list" class="market-list" role="list"></div>
+
+        <!-- Panel 1: Watchlist & Markets -->
+        <div id="side-panel-markets" class="side-panel">
+          <div class="sidebar-header">
+            <div class="sidebar-tabs" id="sidebar-tabs" role="tablist"></div>
+            <div class="sidebar-search-wrap">
+              <input id="sidebar-search" class="text-input compact" type="search" placeholder="Filter or press / to search…" autocomplete="off" />
+            </div>
+          </div>
+          <div id="sidebar-market-list" class="market-list" role="list"></div>
+        </div>
+
+        <!-- Panel 2: Price Alerts -->
+        <div id="side-panel-alerts" class="side-panel hidden"></div>
+
+        <!-- Panel 3: Paper Trading -->
+        <div id="side-panel-trade" class="side-panel hidden"></div>
       </aside>
     </main>
 
@@ -170,17 +193,20 @@
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2.5 14.5l4-5 3.5 3 4.5-6.5 3 2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
           <span>Ind <strong id="mobile-ind-count" class="inline-count">3</strong></span>
         </button>
+        <button id="mobile-trade-btn" class="dock-btn" type="button">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 14.5l4.5-4.5 3.5 3 6-7M13.5 6H17v3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span>Trade <strong id="mobile-pos-count" class="inline-count hidden">0</strong></span>
+        </button>
         <button id="mobile-tools-btn" class="dock-btn" type="button">
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2.5" y="3" width="6.5" height="6" rx="1.2"/><rect x="11" y="3" width="6.5" height="6" rx="1.2"/><rect x="2.5" y="11" width="15" height="6" rx="1.2"/></svg>
           <span>Tools</span>
         </button>
-        <button id="mobile-settings-btn" class="dock-btn" type="button">
-          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10" cy="10" r="2.6"/><path d="M10 2.5v2m0 11v2m7.5-7.5h-2m-11 0h-2m12.8-5.3l-1.4 1.4M6.1 13.9l-1.4 1.4m10.6 0l-1.4-1.4M6.1 6.1L4.7 4.7" stroke-linecap="round"/></svg>
-          <span>Settings</span>
-        </button>
       </div>
     </footer>
   </div>
+
+  <!-- Toast Stack for Triggered Alerts & Order Fills -->
+  <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
 
   <!-- Reusable Modal / Mobile Bottom Sheet Backdrop -->
   <div id="sheet-backdrop" class="sheet-backdrop hidden" aria-hidden="true">

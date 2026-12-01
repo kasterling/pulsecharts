@@ -6,6 +6,21 @@ import {
   INDICATOR_PRESETS,
   formatIndicatorLabel,
 } from './indicators.js';
+import {
+  conditionLabel,
+  createAlertObj,
+  evaluateAlertsForPrice,
+  playAlertChime,
+  sendBrowserNotification,
+} from './alerts.js';
+import {
+  cancelPaperOrder,
+  closePaperPosition,
+  defaultPaperState,
+  evaluatePaperBar,
+  placePaperOrder,
+} from './trading.js';
+import { renderAlertsPanel, renderTradePanel } from './panels.js';
 import { THEMES, applyDocumentTheme } from './themes.js';
 import { SyncClient } from './sync.js';
 
@@ -106,22 +121,28 @@ const appState = {
   magnet: false,
   charts: structuredClone(DEFAULT_CHARTS),
   drawings: {},
+  alerts: [],
+  alertLog: [],
+  paper: defaultPaperState(),
   favorites: ['BTC-USD', 'ETH-USD', 'SOL-USD', 'NVDA', 'AAPL', 'SPY', 'QQQ', 'EURUSD=X', 'GC=F', '^GSPC'],
 
   markets: [],
   quotes: new Map(),
+  sidebarMode: 'markets', // 'markets' | 'alerts' | 'trade'
   sidebarTab: 'favorites',
   sidebarFilter: '',
   activeSheet: null,
   editingIndicatorId: null,
+  alertPrefillPrice: null,
   mobileDrawOpen: false,
   deferredInstallPrompt: null,
 };
 
-// Runtime mounted chart panes: [{ index, cellEl, miniSymEl, miniIvEl, miniPriceEl, miniPctEl, ohlcBar, ohlcO/H/L/C/V, overlayLegend, loadingEl, loadingText, errorEl, errorText, engine, drawings, meta, loadSeq, lastOverlayValues, pollTimer, replayPicking }]
+// Runtime mounted chart panes
 let mountedPanes = [];
 let syncClient = null;
 let quotePollTimer = null;
+let lastTradeUiRender = 0;
 
 const dom = {
   symbolTrigger: document.getElementById('symbol-trigger'),
@@ -142,7 +163,10 @@ const dom = {
   desktopReplayBtn: document.getElementById('desktop-replay-btn'),
   desktopLayoutBtn: document.getElementById('desktop-layout-btn'),
   desktopLayoutLabel: document.getElementById('desktop-layout-label'),
+  alertsTopBtn: document.getElementById('alerts-top-btn'),
+  alertsBadge: document.getElementById('alerts-badge'),
   mobileIndCount: document.getElementById('mobile-ind-count'),
+  mobilePosCount: document.getElementById('mobile-pos-count'),
 
   btnScaleLog: document.getElementById('btn-scale-log'),
   btnScalePct: document.getElementById('btn-scale-pct'),
@@ -156,6 +180,11 @@ const dom = {
   themeQuickBtn: document.getElementById('theme-quick-btn'),
   sidebarToggleBtn: document.getElementById('sidebar-toggle-btn'),
   marketsSidebar: document.getElementById('markets-sidebar'),
+  sideAlertsCount: document.getElementById('side-alerts-count'),
+  sidePosCount: document.getElementById('side-pos-count'),
+  sidePanelMarkets: document.getElementById('side-panel-markets'),
+  sidePanelAlerts: document.getElementById('side-panel-alerts'),
+  sidePanelTrade: document.getElementById('side-panel-trade'),
   sidebarTabs: document.getElementById('sidebar-tabs'),
   sidebarSearch: document.getElementById('sidebar-search'),
   sidebarMarketList: document.getElementById('sidebar-market-list'),
@@ -165,12 +194,13 @@ const dom = {
   floatingDrawBar: document.getElementById('floating-draw-bar'),
   replayBar: document.getElementById('replay-bar'),
   mobileDrawStrip: document.getElementById('mobile-draw-strip'),
+  toastStack: document.getElementById('toast-stack'),
 
   mobileMarketsBtn: document.getElementById('mobile-markets-btn'),
   mobileDrawBtn: document.getElementById('mobile-draw-btn'),
   mobileIndicatorsBtn: document.getElementById('mobile-indicators-btn'),
+  mobileTradeBtn: document.getElementById('mobile-trade-btn'),
   mobileToolsBtn: document.getElementById('mobile-tools-btn'),
-  mobileSettingsBtn: document.getElementById('mobile-settings-btn'),
 
   sheetBackdrop: document.getElementById('sheet-backdrop'),
   sheetTitle: document.getElementById('sheet-title'),
@@ -214,6 +244,9 @@ function getSyncedSnapshot() {
     magnet: appState.magnet,
     charts: appState.charts,
     drawings: appState.drawings,
+    alerts: appState.alerts,
+    alertLog: appState.alertLog,
+    paper: appState.paper,
     favorites: appState.favorites,
   };
 }
@@ -225,8 +258,11 @@ function persistState(patch) {
   if (patch.layoutSync) {
     appState.layoutSync = { ...appState.layoutSync, ...patch.layoutSync };
   }
+  if (patch.paper) {
+    appState.paper = { ...appState.paper, ...patch.paper };
+  }
   for (const [k, v] of Object.entries(patch)) {
-    if (k !== 'drawings' && k !== 'layoutSync') appState[k] = v;
+    if (k !== 'drawings' && k !== 'layoutSync' && k !== 'paper') appState[k] = v;
   }
   syncClient?.queueSave(patch, getSyncedSnapshot());
 }
@@ -239,6 +275,17 @@ function normalizeIncomingState(raw) {
   if (raw.magnet !== undefined) appState.magnet = Boolean(raw.magnet);
   if (Array.isArray(raw.favorites)) appState.favorites = raw.favorites;
   if (raw.drawings && typeof raw.drawings === 'object') appState.drawings = raw.drawings;
+  if (Array.isArray(raw.alerts)) appState.alerts = raw.alerts;
+  if (Array.isArray(raw.alertLog)) appState.alertLog = raw.alertLog;
+  if (raw.paper && typeof raw.paper === 'object') {
+    appState.paper = {
+      ...defaultPaperState(),
+      ...raw.paper,
+      positions: Array.isArray(raw.paper.positions) ? raw.paper.positions : [],
+      orders: Array.isArray(raw.paper.orders) ? raw.paper.orders : [],
+      history: Array.isArray(raw.paper.history) ? raw.paper.history : [],
+    };
+  }
 
   if (Array.isArray(raw.charts) && raw.charts.length > 0) {
     appState.charts = DEFAULT_CHARTS.map((def, i) => ({
@@ -288,6 +335,333 @@ function updateStreamBadge(mode, meta) {
   }
 }
 
+// ---- Price Lookup, Toasts, Chart Price Lines, Alerts & Paper Trading ----
+
+function getLatestPriceForSymbol(symbol) {
+  const sym = String(symbol || '').toUpperCase();
+  for (const p of mountedPanes) {
+    if (appState.charts[p.index]?.symbol.toUpperCase() === sym && Number.isFinite(p.livePrice)) {
+      return p.livePrice;
+    }
+  }
+  const q = appState.quotes.get(sym);
+  if (q && Number.isFinite(q.price)) return q.price;
+  return null;
+}
+
+function showToast({ title, message, kind = 'alert', symbol = null }) {
+  const el = document.createElement('div');
+  el.className = `toast is-${kind}`;
+  el.innerHTML = `
+    <div class="toast-body">
+      <span class="toast-title">${escapeHtml(title)}</span>
+      <span class="toast-msg mono">${escapeHtml(message)}</span>
+    </div>
+    <button class="chip-btn" type="button" aria-label="Dismiss">✕</button>
+  `;
+  const dismiss = () => el.remove();
+  el.querySelector('.chip-btn').addEventListener('click', dismiss);
+  if (symbol) {
+    el.querySelector('.toast-body').addEventListener('click', () => {
+      selectSymbol(symbol);
+      dismiss();
+    });
+  }
+  dom.toastStack.appendChild(el);
+  setTimeout(dismiss, 7500);
+}
+
+function syncPanePriceLines(pane) {
+  if (!pane?.engine) return;
+  const sym = appState.charts[pane.index]?.symbol.toUpperCase();
+  if (!sym) return;
+  const lines = [];
+
+  for (const al of appState.alerts || []) {
+    if (!al.active || al.symbol.toUpperCase() !== sym) continue;
+    lines.push({
+      price: al.price,
+      color: '#f59e0b',
+      lineWidth: 1,
+      lineStyle: 'dashed',
+      title: `Alert ${conditionLabel(al.condition)}`,
+    });
+  }
+
+  for (const pos of appState.paper?.positions || []) {
+    if (pos.symbol.toUpperCase() !== sym) continue;
+    const isLong = pos.side === 'long';
+    lines.push({
+      price: pos.entryPrice,
+      color: isLong ? '#26a69a' : '#ef5350',
+      lineWidth: 2,
+      lineStyle: 'solid',
+      title: `${isLong ? 'LONG' : 'SHORT'} ×${pos.qty}`,
+    });
+    if (pos.tp) {
+      lines.push({ price: pos.tp, color: '#26a69a', lineWidth: 1, lineStyle: 'dashed', title: 'TP' });
+    }
+    if (pos.sl) {
+      lines.push({ price: pos.sl, color: '#ef5350', lineWidth: 1, lineStyle: 'dashed', title: 'SL' });
+    }
+  }
+
+  for (const ord of appState.paper?.orders || []) {
+    if (ord.symbol.toUpperCase() !== sym) continue;
+    lines.push({
+      price: ord.triggerPrice,
+      color: '#38bdf8',
+      lineWidth: 1,
+      lineStyle: 'dotted',
+      title: `${ord.type.toUpperCase()} ${ord.side.toUpperCase()} ×${ord.qty}`,
+    });
+  }
+
+  pane.engine.setPriceLines(lines);
+}
+
+function syncAllPanePriceLines() {
+  for (const pane of mountedPanes) syncPanePriceLines(pane);
+}
+
+function updateAlertAndTradeBadges() {
+  const armedCount = (appState.alerts || []).filter((a) => a.active).length;
+  const posCount = (appState.paper?.positions || []).length;
+
+  dom.alertsBadge.textContent = String(armedCount);
+  dom.alertsBadge.classList.toggle('hidden', armedCount === 0);
+
+  dom.sideAlertsCount.textContent = String(armedCount);
+  dom.sideAlertsCount.classList.toggle('hidden', armedCount === 0);
+
+  dom.sidePosCount.textContent = String(posCount);
+  dom.sidePosCount.classList.toggle('hidden', posCount === 0);
+
+  dom.mobilePosCount.textContent = String(posCount);
+  dom.mobilePosCount.classList.toggle('hidden', posCount === 0);
+}
+
+function setSidebarMode(mode) {
+  appState.sidebarMode = mode;
+  // Ensure desktop sidebar is expanded when user clicks Alerts or Trade
+  if (dom.marketsSidebar.classList.contains('collapsed')) {
+    dom.marketsSidebar.classList.remove('collapsed');
+    dom.sidebarToggleBtn.classList.add('active');
+    requestAnimationFrame(() => mountedPanes.forEach((p) => p.engine.handleResize()));
+  }
+
+  document.querySelectorAll('.sidebar-mode-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.sideMode === mode);
+  });
+  dom.sidePanelMarkets.classList.toggle('hidden', mode !== 'markets');
+  dom.sidePanelAlerts.classList.toggle('hidden', mode !== 'alerts');
+  dom.sidePanelTrade.classList.toggle('hidden', mode !== 'trade');
+
+  if (mode === 'alerts') renderAlertsUI();
+  if (mode === 'trade') renderTradeUI();
+}
+
+function buildAlertsContext() {
+  const pane = getActivePane();
+  const cfg = getActiveConfig();
+  return {
+    activeSymbol: cfg.symbol.toUpperCase(),
+    activePrice: pane?.livePrice ?? pane?.meta?.price ?? getLatestPriceForSymbol(cfg.symbol),
+    alerts: appState.alerts,
+    alertLog: appState.alertLog,
+    prefillPrice: appState.alertPrefillPrice,
+    onCreateAlert: (opts) => {
+      appState.alertPrefillPrice = null;
+      const al = createAlertObj(opts);
+      persistState({ alerts: [al, ...appState.alerts] });
+      syncAllPanePriceLines();
+      updateAlertAndTradeBadges();
+      renderAlertsUI();
+      showToast({
+        title: 'Alert Armed',
+        message: `${al.symbol} ${conditionLabel(al.condition)} ${formatPrice(al.price, inferPriceFormat(al.symbol, al.price).precision)}`,
+        kind: 'alert',
+      });
+    },
+    onToggleAlert: (id) => {
+      const next = appState.alerts.map((a) => (a.id === id ? { ...a, active: !a.active } : a));
+      persistState({ alerts: next });
+      syncAllPanePriceLines();
+      updateAlertAndTradeBadges();
+      renderAlertsUI();
+    },
+    onDeleteAlert: (id) => {
+      const next = appState.alerts.filter((a) => a.id !== id);
+      persistState({ alerts: next });
+      syncAllPanePriceLines();
+      updateAlertAndTradeBadges();
+      renderAlertsUI();
+    },
+    onClearLog: () => {
+      persistState({ alertLog: [] });
+      renderAlertsUI();
+    },
+    onSelectSymbol: (sym) => selectSymbol(sym),
+  };
+}
+
+function renderAlertsUI() {
+  const ctx = buildAlertsContext();
+  if (appState.sidebarMode === 'alerts') {
+    renderAlertsPanel(dom.sidePanelAlerts, ctx);
+  }
+  if (appState.activeSheet === 'alerts') {
+    renderAlertsPanel(dom.sheetBody, ctx);
+  }
+}
+
+function openAlertsSurface(prefillPrice = null) {
+  appState.alertPrefillPrice = prefillPrice;
+  if (window.innerWidth >= 960) {
+    setSidebarMode('alerts');
+  } else {
+    openSheet(`Price Alerts · ${getActiveConfig().symbol}`, 'alerts');
+    renderAlertsUI();
+  }
+}
+
+function buildTradeContext() {
+  const pane = getActivePane();
+  const cfg = getActiveConfig();
+  return {
+    activeSymbol: cfg.symbol.toUpperCase(),
+    activePrice: pane?.livePrice ?? pane?.meta?.price ?? getLatestPriceForSymbol(cfg.symbol),
+    isReplay: Boolean(pane?.engine?.replay),
+    paper: appState.paper,
+    priceLookup: getLatestPriceForSymbol,
+    onPlaceOrder: (opts) => {
+      const res = placePaperOrder(appState.paper, opts);
+      persistState({ paper: res.paper });
+      syncAllPanePriceLines();
+      updateAlertAndTradeBadges();
+      renderTradeUI();
+      if (res.filled) {
+        showToast({
+          title: `Opened ${res.filled.side.toUpperCase()} ${res.filled.symbol}`,
+          message: `Qty ${res.filled.qty} @ ${formatPrice(res.filled.entryPrice, inferPriceFormat(res.filled.symbol, res.filled.entryPrice).precision)}`,
+          kind: 'trade',
+        });
+      } else if (res.order) {
+        showToast({
+          title: `Placed ${res.order.type.toUpperCase()} Order`,
+          message: `${res.order.side.toUpperCase()} ${res.order.qty} ${res.order.symbol} @ ${res.order.triggerPrice}`,
+          kind: 'trade',
+        });
+      }
+    },
+    onClosePosition: (posId) => {
+      const pos = (appState.paper.positions || []).find((p) => p.id === posId);
+      if (!pos) return;
+      const mark = getLatestPriceForSymbol(pos.symbol) ?? pos.entryPrice;
+      const res = closePaperPosition(appState.paper, posId, mark, 'Manual');
+      if (!res) return;
+      persistState({ paper: res.paper });
+      syncAllPanePriceLines();
+      updateAlertAndTradeBadges();
+      renderTradeUI();
+      const sign = res.trade.pnl >= 0 ? '+' : '';
+      showToast({
+        title: `Closed ${res.trade.symbol}`,
+        message: `Realized ${sign}$${res.trade.pnl.toFixed(2)} (${sign}${res.trade.pnlPct.toFixed(2)}%)`,
+        kind: 'trade',
+      });
+    },
+    onCancelOrder: (orderId) => {
+      const next = cancelPaperOrder(appState.paper, orderId);
+      if (!next) return;
+      persistState({ paper: next });
+      syncAllPanePriceLines();
+      renderTradeUI();
+    },
+    onResetAccount: () => {
+      persistState({ paper: defaultPaperState() });
+      syncAllPanePriceLines();
+      updateAlertAndTradeBadges();
+      renderTradeUI();
+      showToast({ title: 'Paper Account Reset', message: 'Virtual balance restored to $100,000.00', kind: 'trade' });
+    },
+    onSelectSymbol: (sym) => selectSymbol(sym),
+    onRerender: () => renderTradeUI(),
+  };
+}
+
+function renderTradeUI() {
+  const ctx = buildTradeContext();
+  if (appState.sidebarMode === 'trade') {
+    renderTradePanel(dom.sidePanelTrade, ctx);
+  }
+  if (appState.activeSheet === 'trade') {
+    renderTradePanel(dom.sheetBody, ctx);
+  }
+}
+
+function openTradeSurface() {
+  if (window.innerWidth >= 960) {
+    setSidebarMode('trade');
+  } else {
+    openSheet(`Paper Trading · ${getActiveConfig().symbol}`, 'trade');
+    renderTradeUI();
+  }
+}
+
+function processMarketEvaluation(symbol, barOrPrice, { skipAlerts = false } = {}) {
+  const sym = String(symbol || '').toUpperCase();
+  const bar = typeof barOrPrice === 'number' ? { close: barOrPrice, high: barOrPrice, low: barOrPrice } : barOrPrice;
+  if (!sym || !bar || !Number.isFinite(Number(bar.close))) return;
+
+  // 1. Evaluate Price Alerts (skip during historical Bar Replay playback)
+  if (!skipAlerts && appState.alerts.length) {
+    const res = evaluateAlertsForPrice(appState.alerts, sym, bar.close);
+    if (res) {
+      const nextLog = [...res.triggered, ...appState.alertLog].slice(0, 80);
+      persistState({ alerts: res.alerts, alertLog: nextLog });
+      playAlertChime();
+      for (const entry of res.triggered) {
+        showToast({ title: `Price Alert · ${entry.symbol}`, message: entry.summary, kind: 'alert', symbol: entry.symbol });
+        sendBrowserNotification(`PulseCharts Alert: ${entry.symbol}`, entry.summary);
+      }
+      syncAllPanePriceLines();
+      updateAlertAndTradeBadges();
+      renderAlertsUI();
+    }
+  }
+
+  // 2. Evaluate Paper Trading Limit/Stop Orders & SL/TP
+  if ((appState.paper.orders || []).length || (appState.paper.positions || []).length) {
+    const pRes = evaluatePaperBar(appState.paper, sym, bar);
+    if (pRes) {
+      persistState({ paper: pRes.paper });
+      playAlertChime();
+      for (const ev of pRes.events) {
+        showToast({ title: 'Paper Execution', message: ev.message, kind: 'trade', symbol: ev.symbol });
+      }
+      syncAllPanePriceLines();
+      updateAlertAndTradeBadges();
+      renderTradeUI();
+      return;
+    }
+  }
+
+  // Throttled live P&L refresh while viewing Trade panel (never interrupt typing in an input)
+  const now = Date.now();
+  const activeTag = document.activeElement?.tagName;
+  if (
+    now - lastTradeUiRender > 1200 &&
+    activeTag !== 'INPUT' &&
+    activeTag !== 'SELECT' &&
+    (appState.sidebarMode === 'trade' || appState.activeSheet === 'trade') &&
+    (appState.paper.positions || []).length > 0
+  ) {
+    lastTradeUiRender = now;
+    renderTradeUI();
+  }
+}
+
 function updateHeaderForActivePane() {
   const pane = getActivePane();
   const cfg = getActiveConfig();
@@ -325,6 +699,7 @@ function updateHeaderForActivePane() {
   renderDrawControls();
   renderFloatingDrawBar();
   renderReplayBar();
+  updateAlertAndTradeBadges();
   renderSidebarMarketList();
 }
 
@@ -462,6 +837,10 @@ function mountLayout(layoutId = appState.layout) {
         updatePaneMiniHeader(pane);
         if (pane.index === appState.activeChartIndex) {
           updateHeaderForActivePane();
+        }
+        const sym = appState.charts[pane.index]?.symbol;
+        if (sym) {
+          processMarketEvaluation(sym, bar, { skipAlerts: Boolean(pane.engine.replay) });
         }
       },
       onStreamState: (mode) => {
@@ -671,6 +1050,7 @@ async function loadPaneMarket(pane, { silent = false } = {}) {
       candles: payload.candles,
       stream: payload.stream,
     });
+    syncPanePriceLines(pane);
 
     pane.loadingEl.classList.add('hidden');
     pane.errorEl.classList.add('hidden');
@@ -678,6 +1058,8 @@ async function loadPaneMarket(pane, { silent = false } = {}) {
 
     if (pane.index === appState.activeChartIndex) {
       updateHeaderForActivePane();
+      if (appState.sidebarMode === 'alerts') renderAlertsUI();
+      if (appState.sidebarMode === 'trade') renderTradeUI();
     }
 
     clearInterval(pane.pollTimer);
@@ -708,6 +1090,7 @@ async function refreshPaneQuote(pane) {
     if (pane.meta) pane.meta.prevClose = q.price - q.change;
     updatePaneMiniHeader(pane);
     if (pane.index === appState.activeChartIndex) updateHeaderForActivePane();
+    processMarketEvaluation(cfg.symbol, q.price);
   } catch {
     // ignore transient failures
   }
@@ -888,6 +1271,7 @@ function renderFloatingDrawBar() {
 
   if (selected) {
     const toolMeta = DRAWING_TOOLS.find((t) => t.id === selected.type);
+    const isHorizontal = selected.type === 'hline' || selected.type === 'hray';
     dom.floatingDrawBar.classList.remove('hidden');
     dom.floatingDrawBar.innerHTML = `
       <span class="draw-bar-label">${escapeHtml(toolMeta?.label || 'Drawing')}</span>
@@ -899,6 +1283,7 @@ function renderFloatingDrawBar() {
           (w) => `<button class="mini-pill-btn ${(selected.width || 2) === w ? 'active' : ''}" data-dwidth="${w}" type="button">${w}px</button>`
         )
         .join('')}
+      ${isHorizontal ? '<button id="fdb-alert" class="mini-pill-btn active" type="button">🔔 Alert</button>' : ''}
       <button id="fdb-clone" class="mini-pill-btn" type="button">Clone</button>
       <button id="fdb-del" class="mini-pill-btn danger" type="button">Delete</button>
     `;
@@ -907,6 +1292,10 @@ function renderFloatingDrawBar() {
     });
     dom.floatingDrawBar.querySelectorAll('[data-dwidth]').forEach((btn) => {
       btn.addEventListener('click', () => pane.drawings.updateSelected({ width: Number(btn.dataset.dwidth) }));
+    });
+    document.getElementById('fdb-alert')?.addEventListener('click', () => {
+      const targetPrice = selected.points?.[0]?.price;
+      if (Number.isFinite(targetPrice)) openAlertsSurface(targetPrice);
     });
     document.getElementById('fdb-clone').addEventListener('click', () => pane.drawings.cloneSelected());
     document.getElementById('fdb-del').addEventListener('click', () => {
@@ -1099,11 +1488,17 @@ function getFilteredMarkets(tab, filterText = '') {
 }
 
 async function pollVisibleQuotes(explicitSymbols = null) {
-  const symbols =
+  const extraSymbols = [
+    ...(appState.alerts || []).filter((a) => a.active).map((a) => a.symbol),
+    ...(appState.paper?.positions || []).map((p) => p.symbol),
+    ...(appState.paper?.orders || []).map((o) => o.symbol),
+  ];
+  const baseSymbols =
     explicitSymbols ||
     getFilteredMarkets(appState.sidebarTab, appState.sidebarFilter)
-      .slice(0, 20)
+      .slice(0, 16)
       .map((m) => m.symbol);
+  const symbols = [...new Set([...baseSymbols, ...extraSymbols])].slice(0, 28);
   if (!symbols.length) return;
   try {
     const res = await fetch(`/api/quotes?symbols=${encodeURIComponent(symbols.join(','))}`);
@@ -1111,6 +1506,7 @@ async function pollVisibleQuotes(explicitSymbols = null) {
     const { quotes } = await res.json();
     for (const q of quotes || []) {
       appState.quotes.set(q.symbol.toUpperCase(), q);
+      processMarketEvaluation(q.symbol, q.price);
     }
     renderSidebarMarketList();
     if (appState.activeSheet === 'markets') updateSheetQuotePrices();
@@ -1601,6 +1997,11 @@ function openStyleSheet({ includeMobileTools = false } = {}) {
         </button>
       </div>
 
+      <div class="form-row-2">
+        <button id="tools-alerts-btn" class="secondary-btn" type="button">🔔 Price Alerts</button>
+        <button id="tools-settings-btn" class="secondary-btn" type="button">⚙ Themes &amp; Sync</button>
+      </div>
+
       <div>
         <p class="section-label">Multi-Chart Layout</p>
         <div class="style-grid">
@@ -1665,6 +2066,16 @@ function openStyleSheet({ includeMobileTools = false } = {}) {
   document.getElementById('tools-replay-btn')?.addEventListener('click', () => {
     closeSheet();
     toggleReplayMode();
+  });
+
+  document.getElementById('tools-alerts-btn')?.addEventListener('click', () => {
+    closeSheet();
+    openAlertsSurface();
+  });
+
+  document.getElementById('tools-settings-btn')?.addEventListener('click', () => {
+    closeSheet();
+    openSettingsSheet();
   });
 
   dom.sheetBody.querySelectorAll('[data-layout-pick]').forEach((btn) => {
@@ -1825,10 +2236,13 @@ function applyRemoteWorkspaceState(remote) {
       loadPaneMarket(pane);
     } else {
       renderPaneOverlayLegend(pane);
+      syncPanePriceLines(pane);
     }
   }
 
   updateHeaderForActivePane();
+  if (appState.sidebarMode === 'alerts' || appState.activeSheet === 'alerts') renderAlertsUI();
+  if (appState.sidebarMode === 'trade' || appState.activeSheet === 'trade') renderTradeUI();
 }
 
 // ---- Optional Passcode Auth ----
@@ -1870,6 +2284,7 @@ function wireEvents() {
   dom.desktopIndBtn.addEventListener('click', openIndicatorsSheet);
   dom.desktopReplayBtn.addEventListener('click', toggleReplayMode);
   dom.desktopLayoutBtn.addEventListener('click', openLayoutSheet);
+  dom.alertsTopBtn.addEventListener('click', () => openAlertsSurface());
   dom.syncBtn.addEventListener('click', openSettingsSheet);
 
   dom.themeQuickBtn.addEventListener('click', () => {
@@ -1884,6 +2299,10 @@ function wireEvents() {
     const collapsed = dom.marketsSidebar.classList.toggle('collapsed');
     dom.sidebarToggleBtn.classList.toggle('active', !collapsed);
     requestAnimationFrame(() => mountedPanes.forEach((p) => p.engine.handleResize()));
+  });
+
+  document.querySelectorAll('.sidebar-mode-btn').forEach((btn) => {
+    btn.addEventListener('click', () => setSidebarMode(btn.dataset.sideMode));
   });
 
   dom.sidebarSearch.addEventListener('input', () => {
@@ -1918,8 +2337,8 @@ function wireEvents() {
     requestAnimationFrame(() => mountedPanes.forEach((p) => p.engine.handleResize()));
   });
   dom.mobileIndicatorsBtn.addEventListener('click', openIndicatorsSheet);
+  dom.mobileTradeBtn.addEventListener('click', openTradeSurface);
   dom.mobileToolsBtn.addEventListener('click', () => openStyleSheet({ includeMobileTools: true }));
-  dom.mobileSettingsBtn.addEventListener('click', openSettingsSheet);
 
   // Sheet dismiss
   dom.sheetClose.addEventListener('click', closeSheet);
@@ -1979,9 +2398,10 @@ function wireEvents() {
       return;
     }
 
-    // Alt shortcuts (Drawing tools, Replay, Active chart 1-4)
+    // Alt shortcuts (Drawing tools, Alerts, Replay, Active chart 1-4)
     if (evt.altKey) {
       const k = evt.key.toLowerCase();
+      if (k === 'a') { evt.preventDefault(); openAlertsSurface(); return; }
       if (k === 't') { evt.preventDefault(); activateDrawingTool('trend'); return; }
       if (k === 'h') { evt.preventDefault(); activateDrawingTool('hline'); return; }
       if (k === 'j') { evt.preventDefault(); activateDrawingTool('hray'); return; }
@@ -2043,14 +2463,20 @@ async function startWorkspace() {
   }
 
   mountLayout(appState.layout);
+  updateAlertAndTradeBadges();
   await loadMarketsCatalog();
 
   clearInterval(quotePollTimer);
   quotePollTimer = setInterval(() => {
-    if (!document.hidden && !dom.marketsSidebar.classList.contains('collapsed')) {
+    if (document.hidden) return;
+    const hasWatchedTriggers =
+      (appState.alerts || []).some((a) => a.active) ||
+      (appState.paper?.positions || []).length > 0 ||
+      (appState.paper?.orders || []).length > 0;
+    if (!dom.marketsSidebar.classList.contains('collapsed') || hasWatchedTriggers) {
       pollVisibleQuotes();
     }
-  }, 20_000);
+  }, 15_000);
 }
 
 async function init() {

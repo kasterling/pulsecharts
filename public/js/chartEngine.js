@@ -77,6 +77,9 @@ export class ChartEngine {
     this.overlayMap = new Map();
     // Subpane charts: indId -> { ind, wrap, chart, valueEl, seriesList: [{ key, series, dataMap }] }
     this.subpanes = new Map();
+    // Custom price lines (alerts, paper positions, SL/TP, pending orders)
+    this.priceLineSpecs = [];
+    this.priceLineRefs = [];
 
     this.isSyncingRange = false;
     this.ws = null;
@@ -351,7 +354,44 @@ export class ChartEngine {
       this.mainSeries.setData(data);
     }
 
+    this.priceLineRefs = [];
+    this.applyPriceLines();
     this.onMainSeriesReady?.(this.mainSeries);
+  }
+
+  setPriceLines(specs = []) {
+    this.priceLineSpecs = Array.isArray(specs) ? specs : [];
+    this.applyPriceLines();
+  }
+
+  applyPriceLines() {
+    if (!this.mainSeries) return;
+    for (const ref of this.priceLineRefs) {
+      try {
+        this.mainSeries.removePriceLine(ref);
+      } catch {
+        // ignore removed series
+      }
+    }
+    this.priceLineRefs = [];
+
+    for (const spec of this.priceLineSpecs) {
+      if (!Number.isFinite(Number(spec.price))) continue;
+      const styleMap = {
+        solid: this.LWC.LineStyle.Solid,
+        dashed: this.LWC.LineStyle.Dashed,
+        dotted: this.LWC.LineStyle.Dotted,
+      };
+      const ref = this.mainSeries.createPriceLine({
+        price: Number(spec.price),
+        color: spec.color || '#f59e0b',
+        lineWidth: spec.lineWidth || 1,
+        lineStyle: styleMap[spec.lineStyle] ?? this.LWC.LineStyle.Dashed,
+        axisLabelVisible: true,
+        title: spec.title || '',
+      });
+      this.priceLineRefs.push(ref);
+    }
   }
 
   rebuildVolumeSeries() {

@@ -46,8 +46,16 @@ export const DEFAULT_CHARTS = [
   },
 ];
 
+export const DEFAULT_PAPER = {
+  startingBalance: 100000,
+  cash: 100000,
+  positions: [],
+  orders: [],
+  history: [],
+};
+
 export const DEFAULT_STATE = {
-  version: 2,
+  version: 3,
   updatedAt: 0,
   theme: 'obsidian',
   layout: '1', // '1' | '2h' | '2v' | '2x2'
@@ -56,6 +64,9 @@ export const DEFAULT_STATE = {
   magnet: false,
   charts: DEFAULT_CHARTS,
   drawings: {}, // { [symbol]: [{ id, type, points: [{ time, price }], color, width }] }
+  alerts: [], // [{ id, symbol, condition, price, frequency, active, note, createdAt, lastTriggeredAt }]
+  alertLog: [], // [{ id, alertId, symbol, condition, price, triggeredPrice, note, triggeredAt }]
+  paper: DEFAULT_PAPER,
   favorites: [
     'BTC-USD',
     'ETH-USD',
@@ -75,12 +86,26 @@ function sanitizeWorkspaceId(raw) {
   return cleaned || 'default';
 }
 
+function normalizePaper(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  return {
+    startingBalance: Number.isFinite(Number(src.startingBalance)) ? Number(src.startingBalance) : 100000,
+    cash: Number.isFinite(Number(src.cash)) ? Number(src.cash) : 100000,
+    positions: Array.isArray(src.positions) ? src.positions : [],
+    orders: Array.isArray(src.orders) ? src.orders : [],
+    history: Array.isArray(src.history) ? src.history.slice(0, 150) : [],
+  };
+}
+
 function normalizeState(raw = {}) {
   const merged = {
     ...DEFAULT_STATE,
     ...raw,
     layoutSync: { ...DEFAULT_STATE.layoutSync, ...(raw.layoutSync || {}) },
     drawings: raw.drawings && typeof raw.drawings === 'object' && !Array.isArray(raw.drawings) ? raw.drawings : {},
+    alerts: Array.isArray(raw.alerts) ? raw.alerts : [],
+    alertLog: Array.isArray(raw.alertLog) ? raw.alertLog.slice(0, 80) : [],
+    paper: normalizePaper(raw.paper),
   };
 
   // Migrate v1 single-chart state cleanly into charts[0]
@@ -158,6 +183,10 @@ export class WorkspaceStore {
         patch.layoutSync && typeof patch.layoutSync === 'object'
           ? { ...current.layoutSync, ...patch.layoutSync }
           : current.layoutSync,
+      paper:
+        patch.paper && typeof patch.paper === 'object'
+          ? { ...current.paper, ...patch.paper }
+          : current.paper,
       version: (current.version || 0) + 1,
       updatedAt: Date.now(),
     });
